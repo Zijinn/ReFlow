@@ -133,12 +133,13 @@ type EntryFilter struct {
 }
 
 type EntryStatePatch struct {
-	MutationID  string
-	DeviceID    *string
-	IsRead      *bool
-	IsStarred   *bool
-	IsReadLater *bool
-	DeviceTime  *time.Time
+	MutationID   string
+	LibraryEpoch string
+	DeviceID     *string
+	IsRead       *bool
+	IsStarred    *bool
+	IsReadLater  *bool
+	DeviceTime   *time.Time
 }
 
 type ParsedFeed struct {

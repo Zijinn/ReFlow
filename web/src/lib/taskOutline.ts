@@ -96,11 +96,16 @@ export function parseTaskOutline(markdown: string): TaskOutlineResult {
     sawTask = true
   }
 
+  if (Array.from(markdown).length > 20000) return { ok: false, error: "source_too_long" }
   if (!sawTask) return { ok: false, error: "empty" }
+  const names = [outline.thread, ...outline.layers.flatMap((layer) => [
+    layer.title, ...layer.tasks.flatMap((task) => [task.title, ...task.steps.map((step) => step.name)]),
+  ])]
+  if (names.some((name) => Array.from(name).length > 500)) return { ok: false, error: "name_too_long" }
   return { ok: true, outline }
 }
 
-/** Builds a Markdown source from the authoritative long-task tree. */
+/** Builds Markdown from the current authoritative tree, never the saved editable source. */
 export function taskThreadToMarkdown(thread: {
   name: string
   map_markdown?: string
@@ -115,7 +120,6 @@ export function taskThreadToMarkdown(thread: {
     assignments: Array<{ layer_position: number; steps: Array<{ name: string; done: boolean }> }>
   }>
 }): string {
-  if (thread.map_markdown?.trim()) return thread.map_markdown
   const lines = [`# ${thread.name}`]
   const layers = [...thread.layers].sort((left, right) => left.position - right.position)
   const items = [...thread.items].sort((left, right) => left.position - right.position)

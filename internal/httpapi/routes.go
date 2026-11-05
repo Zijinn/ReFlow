@@ -98,6 +98,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/research/tags/reorder", s.reorderResearchTags)
 	mux.HandleFunc("PATCH /api/v1/research/tags/{tagID}", s.updateResearchTag)
 	mux.HandleFunc("DELETE /api/v1/research/tags/{tagID}", s.deleteResearchTag)
+	mux.HandleFunc("POST /api/v1/tasks/import", s.importTasks)
 	mux.HandleFunc("GET /api/v1/tasks/threads", s.listTaskThreads)
 	mux.HandleFunc("POST /api/v1/tasks/threads", s.createTaskThread)
 	mux.HandleFunc("PATCH /api/v1/tasks/threads/{threadID}", s.updateTaskThread)
@@ -410,6 +411,7 @@ func (s *Server) getEntry(w http.ResponseWriter, r *http.Request) {
 func (s *Server) updateEntryState(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		MutationID  string     `json:"mutation_id"`
+		LibraryEpoch string    `json:"library_epoch"`
 		DeviceID    *string    `json:"device_id"`
 		IsRead      *bool      `json:"is_read"`
 		IsStarred   *bool      `json:"is_starred"`
@@ -433,9 +435,13 @@ func (s *Server) updateEntryState(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	state, err := storage.UpdateEntryState(r.Context(), s.db, domain.DefaultProfileID, r.PathValue("entryID"), domain.EntryStatePatch{
-		MutationID: request.MutationID, DeviceID: authenticatedDeviceID, IsRead: request.IsRead,
+		MutationID: request.MutationID, LibraryEpoch: request.LibraryEpoch, DeviceID: authenticatedDeviceID, IsRead: request.IsRead,
 		IsStarred: request.IsStarred, IsReadLater: request.IsReadLater,
 	})
+	if errors.Is(err, storage.ErrLibraryChanged) {
+		writeProblem(w, r, http.StatusConflict, "library_changed", "Library changed", "The library was restored; review the pending change before applying it to this library.")
+		return
+	}
 	if err != nil {
 		s.storageError(w, r, err)
 		return

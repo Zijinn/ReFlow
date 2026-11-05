@@ -45,8 +45,9 @@ import type {
   RemindersSyncStatus,
   RemindersSyncDirection,
 } from "./types"
-import { entryDetailCacheKey, entryPageCacheKey, readCache, writeCache } from "../offline/database"
+import { entryDetailCacheKey, entryPageCacheKey, getGeneration, readCache, writeCache } from "../offline/database"
 import type { ReaderAnnotation } from "../lib/annotations"
+import type { TaskOutline } from "../lib/taskOutline"
 
 interface Problem {
   title?: string
@@ -638,6 +639,7 @@ export interface EntryQuery {
 }
 
 export function listEntries(input: EntryQuery, signal?: AbortSignal): Promise<EntryPage> {
+  const generation = getGeneration()
   const params = new URLSearchParams({ limit: String(input.limit ?? 30) })
   if (input.cursor) params.set("cursor", input.cursor)
   const scopeFilters = libraryScopeFilters(input.scope)
@@ -652,7 +654,7 @@ export function listEntries(input: EntryQuery, signal?: AbortSignal): Promise<En
   )
   return request<EntryPage>(`/api/v1/entries?${params.toString()}`, { signal })
     .then((page) => {
-      void writeCache(cacheKey, page)
+      void writeCache(cacheKey, page, generation)
       return page
     })
     .catch(async (error: unknown) => {
@@ -668,6 +670,7 @@ export async function getEntry(
   aiLanguage: string,
   signal?: AbortSignal,
 ): Promise<EntryDetail> {
+  const generation = getGeneration()
   const cacheKey = entryDetailCacheKey(entryID, aiLanguage)
   try {
     const params = new URLSearchParams({ ai_language: aiLanguage })
@@ -675,7 +678,7 @@ export async function getEntry(
       `/api/v1/entries/${encodeURIComponent(entryID)}?${params.toString()}`,
       { signal },
     )
-    void writeCache(cacheKey, entry)
+    void writeCache(cacheKey, entry, generation)
     return entry
   } catch (error) {
     if (error instanceof APIError) throw error
@@ -690,12 +693,14 @@ export function updateEntryState(
   patch: Partial<Pick<EntryState, "is_read" | "is_starred" | "is_read_later">>,
   mutationID: string = crypto.randomUUID(),
   deviceTime = new Date().toISOString(),
+  libraryEpoch?: string,
 ): Promise<EntryState> {
   return request<EntryState>(`/api/v1/entries/${encodeURIComponent(entryID)}/state`, {
     method: "PATCH",
     body: JSON.stringify({
       mutation_id: mutationID,
       device_time: deviceTime,
+      library_epoch: libraryEpoch,
       ...patch,
     }),
   })
@@ -936,6 +941,17 @@ export function startOfToday(): Date {
 /** 整棵长任务树：每条主线带着它的层、任务（含全部指派与步）和统计。 */
 export function listTaskThreads(signal?: AbortSignal): Promise<ListResponse<TaskThread>> {
   return request<ListResponse<TaskThread>>("/api/v1/tasks/threads", { signal })
+}
+
+export function importTaskOutline(input: {
+  import_id: string
+  outline: TaskOutline
+  map_markdown: string
+}): Promise<TaskThread> {
+  return request<TaskThread>("/api/v1/tasks/import", {
+    method: "POST",
+    body: JSON.stringify(input),
+  })
 }
 
 export function createTaskThread(input: { name: string }): Promise<TaskThread> {

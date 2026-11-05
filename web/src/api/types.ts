@@ -3,6 +3,7 @@ export interface ServerStatus {
   version: string
   api_version: string
   database_ready: boolean
+  library_epoch?: string
   capabilities: string[]
   device_auth_required: boolean
   device_authenticated: boolean

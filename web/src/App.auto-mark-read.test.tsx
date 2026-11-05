@@ -114,6 +114,7 @@ beforeEach(() => {
         version: "test",
         api_version: "v1",
         database_ready: true,
+        library_epoch: "auto-mark-read-library",
         capabilities: ["rss"],
       })
     }

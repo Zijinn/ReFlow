@@ -1,134 +1,225 @@
-import "fake-indexeddb/auto"
-
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { EntryPage } from "../api/types"
-import {
-  enqueueStateMutation,
-  entryPageCacheKey,
-  flushMutationOutbox,
-  queueStateMutation,
-  readCache,
-  writeCache,
-} from "./database"
+import type { StateMutationRecord } from "./database"
 
-afterEach(() => {
-  vi.restoreAllMocks()
-  localStorage.clear()
+let database: typeof import("./database")
+let serverEpoch: string
+let fetchMock: import("vitest").MockInstance<typeof fetch>
+const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status })
+const mutation = (id: string, createdAt = 1, libraryEpoch: string | null = "library-a"): StateMutationRecord => ({
+  mutationID: id, entryID: "entry-1", patch: { is_starred: true },
+  deviceTime: "2026-07-17T01:00:00Z", createdAt, libraryEpoch,
 })
+const page: EntryPage = {
+  next_cursor: null,
+  items: [{
+    id: "entry-1", feed_id: "feed-1", feed_title: "Feed", canonical_url: "https://example.com/one",
+    title: "One", author: null, summary: null, published_at: "2026-07-17T00:00:00Z",
+    discovered_at: "2026-07-17T00:00:00Z", lead_image_url: null, tag_ids: [],
+    state: { is_read: false, is_starred: false, is_read_later: false, updated_at: "2026-07-17T00:00:00Z" },
+  }],
+}
 
-describe("offline reading database", () => {
-  it("updates cached state and replays the mutation once", async () => {
-    const key = entryPageCacheKey("today", "", undefined)
-    const page: EntryPage = {
-      next_cursor: null,
-      items: [{
-        id: "entry-1",
-        feed_id: "feed-1",
-        feed_title: "Feed",
-        canonical_url: "https://example.com/one",
-        title: "One",
-        author: null,
-        summary: null,
-        published_at: "2026-07-17T00:00:00Z",
-        discovered_at: "2026-07-17T00:00:00Z",
-        lead_image_url: null,
-        tag_ids: [],
-        state: { is_read: false, is_starred: false, is_read_later: false, updated_at: "2026-07-17T00:00:00Z" },
-      }],
-    }
-    await writeCache(key, page)
-    await enqueueStateMutation({
-      mutationID: "offline-mutation-1",
-      entryID: "entry-1",
-      patch: { is_starred: true },
-      deviceTime: "2026-07-17T01:00:00Z",
-      createdAt: 1,
-    })
-    const cached = await readCache<EntryPage>(key)
-    expect(cached?.items[0]?.state.is_starred).toBe(true)
+beforeEach(async () => {
+  vi.resetModules()
+  // New in-memory factory per test: never open the browser's real storage.
+  vi.stubGlobal("indexedDB", new IDBFactory())
+  vi.stubGlobal("IDBKeyRange", IDBKeyRange)
+  serverEpoch = "library-a"
+  fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((url) => Promise.resolve(
+    url === "/api/v1/status" ? json({ database_ready: true, library_epoch: serverEpoch }) : json({}),
+  ))
+  database = await import("./database")
+  await database.reconcileLibraryEpoch(serverEpoch)
+})
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+const patches = () => fetchMock.mock.calls.filter((call) => call[1]?.method === "PATCH")
 
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }))
-    expect(await flushMutationOutbox()).toBe(1)
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    const request = fetchMock.mock.calls[0]
-    expect(request?.[0]).toBe("/api/v1/entries/entry-1/state")
-    expect(request?.[1]?.body).toEqual(expect.stringContaining('"mutation_id":"offline-mutation-1"'))
-    expect(await flushMutationOutbox()).toBe(0)
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+describe("epoch-bound offline reading database", () => {
+  it("updates cached state and replays once with a real epoch check and epoch body", async () => {
+    const key = database.entryPageCacheKey("today", "")
+    await database.writeCache(key, page)
+    await database.enqueueStateMutation(mutation("once"))
+    expect((await database.readCache<EntryPage>(key))?.items[0]?.state.is_starred).toBe(true)
+    expect(await database.flushMutationOutbox()).toBe(1)
+    expect(patches()).toHaveLength(1)
+    expect(patches()[0]?.[1]?.body).toContain('"library_epoch":"library-a"')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/v1/status")
+    expect(await database.flushMutationOutbox()).toBe(0)
+    expect(patches()).toHaveLength(1)
   })
 
-  it("replays queued mutations in creation order", async () => {
-    await enqueueStateMutation({
-      mutationID: "later-mutation",
-      entryID: "entry-1",
-      patch: { is_read: true },
-      deviceTime: "2026-07-17T01:01:00Z",
-      createdAt: 2,
-    })
-    await enqueueStateMutation({
-      mutationID: "earlier-mutation",
-      entryID: "entry-1",
-      patch: { is_starred: true },
-      deviceTime: "2026-07-17T01:00:00Z",
-      createdAt: 1,
-    })
-    const fetchMock = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("{}", { status: 200 }))
-    expect(await flushMutationOutbox()).toBe(2)
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(fetchMock.mock.calls[0]?.[1]?.body).toEqual(
-      expect.stringContaining('"mutation_id":"earlier-mutation"'),
-    )
-    expect(fetchMock.mock.calls[1]?.[1]?.body).toEqual(
-      expect.stringContaining('"mutation_id":"later-mutation"'),
-    )
+  it("preserves same-epoch creation ordering and coalesces overlapping flushes", async () => {
+    await database.enqueueStateMutation(mutation("later", 2))
+    await database.enqueueStateMutation(mutation("earlier", 1))
+    expect(await Promise.all([database.flushMutationOutbox(), database.flushMutationOutbox()])).toEqual([2, 2])
+    expect(patches()).toHaveLength(2)
+    expect(patches()[0]?.[1]?.body).toContain('"mutation_id":"earlier"')
+    expect(patches()[1]?.[1]?.body).toContain('"mutation_id":"later"')
   })
 
-  it("coalesces overlapping flushes into a single replay pass", async () => {
-    await enqueueStateMutation({
-      mutationID: "offline-mutation-2",
-      entryID: "entry-1",
-      patch: { is_read: true },
-      deviceTime: "2026-07-17T01:00:00Z",
-      createdAt: 1,
-    })
-    const fetchMock = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response("{}", { status: 200 }))
-    const [first, second] = await Promise.all([flushMutationOutbox(), flushMutationOutbox()])
-    expect(first).toBe(1)
-    expect(second).toBe(1)
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+  it("checks status only after the serial live mutation and never replays across a restore", async () => {
+    let release!: () => void
+    const live = database.queueStateMutation(() => new Promise<void>((resolve) => { release = resolve }))
+    await database.enqueueStateMutation(mutation("behind-live"))
+    const flush = database.flushMutationOutbox()
+    serverEpoch = "library-b"
+    expect(fetchMock).not.toHaveBeenCalled()
+    release()
+    await live
+    expect(await flush).toBe(0)
+    expect(patches()).toHaveLength(0)
+    expect(await database.listQuarantinedMutations()).toEqual([expect.objectContaining({ mutationID: "behind-live", libraryEpoch: "library-a", reason: "library_changed" })])
   })
 
-  it("serializes queued mutations behind an in-flight live mutation", async () => {
-    const order: string[] = []
-    let releaseLive!: () => void
-    const live = queueStateMutation(
-      () =>
-        new Promise<void>((resolve) => {
-          releaseLive = () => {
-            order.push("live")
-            resolve()
-          }
-        }),
-    )
-    await enqueueStateMutation({
-      mutationID: "offline-mutation-3",
-      entryID: "entry-1",
-      patch: { is_read: true },
-      deviceTime: "2026-07-17T01:00:00Z",
-      createdAt: 1,
+  it("quarantines old outbox, clears cache and rejects old in-flight cache writes", async () => {
+    const oldGeneration = database.getGeneration()
+    await database.writeCache("entry:entry-1", { title: "old" }, oldGeneration)
+    await database.enqueueStateMutation(mutation("old-edit"))
+    await database.reconcileLibraryEpoch("library-b")
+    await database.writeCache("entry:entry-1", { title: "late old response" }, oldGeneration)
+    expect(await database.readCache("entry:entry-1")).toBeUndefined()
+    await database.writeCache("entry:entry-1", { title: "new" }, database.getGeneration())
+    expect(await database.readCache("entry:entry-1")).toEqual({ title: "new" })
+    expect(await database.listQuarantinedMutations()).toHaveLength(1)
+  })
+
+  it("fences cache writes synchronously on reconnect while preserving queued edits", async () => {
+    const oldGeneration = database.getGeneration()
+    await database.enqueueStateMutation(mutation("saved"))
+    const clearing = database.invalidateOfflineCache()
+    expect(database.getGeneration()).not.toBe(oldGeneration)
+    await database.writeCache("entry:entry-1", { title: "old" }, oldGeneration)
+    await clearing
+    expect(await database.readCache("entry:entry-1")).toBeUndefined()
+    expect(await database.flushMutationOutbox()).toBe(1)
+  })
+
+  it("keeps a replay quarantined when restore races its successful response", async () => {
+    await database.enqueueStateMutation(mutation("in-flight"))
+    let respond!: (response: Response) => void
+    let started!: () => void
+    const patchStarted = new Promise<void>((resolve) => { started = resolve })
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method !== "PATCH") return json({ database_ready: true, library_epoch: "library-a" })
+      started()
+      return new Promise<Response>((resolve) => { respond = resolve })
     })
-    vi.spyOn(globalThis, "fetch").mockImplementation(() => {
-      order.push("replay")
-      return Promise.resolve(new Response("{}", { status: 200 }))
+    const flush = database.flushMutationOutbox()
+    await patchStarted
+    await database.reconcileLibraryEpoch("library-b")
+    respond(json({}))
+    expect(await flush).toBe(0)
+    expect(await database.listQuarantinedMutations()).toEqual([expect.objectContaining({ mutationID: "in-flight" })])
+  })
+
+  it("retains a 409 library_changed operation even if the follow-up status request fails", async () => {
+    await database.enqueueStateMutation(mutation("conflict"))
+    let statusCalls = 0
+    fetchMock.mockImplementation((_url, init) => {
+      if (init?.method === "PATCH") return Promise.resolve(json({ code: "library_changed" }, 409))
+      if (++statusCalls > 1) return Promise.reject(new TypeError("offline"))
+      return Promise.resolve(json({ database_ready: true, library_epoch: "library-a" }))
     })
-    const flush = flushMutationOutbox()
-    releaseLive()
-    await Promise.all([live, flush])
-    expect(order).toEqual(["live", "replay"])
+    expect(await database.flushMutationOutbox()).toBe(0)
+    expect(await database.listQuarantinedMutations()).toEqual([expect.objectContaining({ mutationID: "conflict", reason: "library_changed" })])
+  })
+
+  it.each([403, 409, 422, 500])("keeps unsuccessful %i replays durable", async (status) => {
+    await database.enqueueStateMutation(mutation("retry"))
+    fetchMock.mockImplementation((_url, init) => Promise.resolve(init?.method === "PATCH"
+      ? json({ code: "other" }, status) : json({ database_ready: true, library_epoch: "library-a" })))
+    expect(await database.flushMutationOutbox()).toBe(0)
+    fetchMock.mockImplementation((_url, init) => Promise.resolve(init?.method === "PATCH"
+      ? json({}) : json({ database_ready: true, library_epoch: "library-a" })))
+    expect(await database.flushMutationOutbox()).toBe(1)
+  })
+
+  it("keeps unavailable/auth-required status from allowing unsafe replay", async () => {
+    await database.enqueueStateMutation(mutation("auth-required"))
+    fetchMock.mockResolvedValue(json({ database_ready: true, library_epoch: "library-a", device_auth_required: true, device_authenticated: false }))
+    expect(await database.flushMutationOutbox()).toBe(0)
+    expect(patches()).toHaveLength(0)
+    fetchMock.mockResolvedValue(json({ database_ready: true, library_epoch: "library-a" }))
+    expect(await database.flushMutationOutbox()).toBe(1)
+  })
+
+  it("quarantines legacy enqueues and keeps missing entries for explicit review", async () => {
+    await database.enqueueStateMutation(mutation("unbound", 1, null))
+    await database.enqueueStateMutation(mutation("missing", 2))
+    fetchMock.mockImplementation((_url, init) => Promise.resolve(init?.method === "PATCH"
+      ? json({}, 404) : json({ database_ready: true, library_epoch: "library-a" })))
+    expect(await database.flushMutationOutbox()).toBe(0)
+    expect(await database.listQuarantinedMutations()).toEqual([
+      expect.objectContaining({ mutationID: "unbound", reason: "legacy" }),
+      expect.objectContaining({ mutationID: "missing", reason: "entry_missing" }),
+    ])
+  })
+
+  it("persists quarantine across reload and explicitly recovers with new mutation IDs", async () => {
+    await database.enqueueStateMutation(mutation("old-id"))
+    serverEpoch = "library-b"
+    await database.reconcileLibraryEpoch(serverEpoch)
+    vi.resetModules()
+    database = await import("./database")
+    expect(await database.getKnownLibraryEpoch()).toBe("library-b")
+    expect(await database.listQuarantinedMutations()).toHaveLength(1)
+    await database.restoreQuarantinedMutations(["old-id"], "library-b")
+    expect(await database.listQuarantinedMutations()).toHaveLength(0)
+    expect(await database.flushMutationOutbox()).toBe(1)
+    expect(patches()[0]?.[1]?.body).toContain('"library_epoch":"library-b"')
+    expect(patches()[0]?.[1]?.body).not.toContain('"mutation_id":"old-id"')
+  })
+
+  it("rejects recovery into a library changed during confirmation and discards only selected edits", async () => {
+    await database.quarantineStateMutation(mutation("one"))
+    await database.quarantineStateMutation(mutation("two", 2))
+    serverEpoch = "library-b"
+    await expect(database.restoreQuarantinedMutations(["one"], "library-a")).rejects.toThrow("Library changed")
+    expect(await database.listQuarantinedMutations()).toHaveLength(2)
+    await database.discardQuarantinedMutations(["one"])
+    expect(await database.listQuarantinedMutations()).toEqual([expect.objectContaining({ mutationID: "two" })])
+  })
+
+  it("rejects stale cache and mutation writes after another tab changes persistent epoch", async () => {
+    const firstTab = database
+    const oldGeneration = firstTab.getGeneration()
+    await firstTab.writeCache("entry:entry-1", { title: "old" }, oldGeneration)
+    vi.resetModules()
+    const otherTab = await import("./database")
+    await otherTab.reconcileLibraryEpoch("library-b")
+    await otherTab.writeCache("entry:entry-1", { title: "new" })
+    expect(firstTab.getGeneration()).toBe(oldGeneration)
+    await firstTab.writeCache("entry:entry-1", { title: "late old" }, oldGeneration)
+    expect(await firstTab.readCache("entry:entry-1")).toBeUndefined()
+    expect(await otherTab.readCache("entry:entry-1")).toEqual({ title: "new" })
+    await firstTab.enqueueStateMutation(mutation("stale-tab"))
+    expect(await otherTab.listQuarantinedMutations()).toEqual([expect.objectContaining({ mutationID: "stale-tab", libraryEpoch: "library-a" })])
+  })
+
+  it("atomically migrates a v1 outbox into persistent quarantine without adopting its old cache", async () => {
+    // A separate fake factory contains an actual v1 schema before the new client opens it.
+    vi.stubGlobal("indexedDB", new IDBFactory())
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open("reflow-offline-v1", 1)
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore("cache", { keyPath: "key" }).put({ key: "entry:entry-1", value: "legacy", updatedAt: Date.now() })
+        const outbox = request.result.createObjectStore("outbox", { keyPath: "mutationID" })
+        const legacy = { ...mutation("legacy") }
+        delete legacy.libraryEpoch
+        outbox.put(legacy)
+      }
+      request.onsuccess = () => { request.result.close(); resolve() }
+      request.onerror = () => reject(request.error ?? new Error("Could not create fake legacy database"))
+    })
+    vi.resetModules()
+    database = await import("./database")
+    await database.reconcileLibraryEpoch("library-a")
+    expect(await database.readCache("entry:entry-1")).toBeUndefined()
+    expect(await database.listQuarantinedMutations()).toEqual([expect.objectContaining({ mutationID: "legacy", reason: "legacy" })])
+    expect(await database.flushMutationOutbox()).toBe(0)
+    expect(patches()).toHaveLength(0)
   })
 })

@@ -78,7 +78,7 @@ describe("TaskManagement", () => {
 
     fireEvent.click(within(nav).getByRole("button", { name: /Mind map/ }))
     expect(await screen.findByRole("textbox", { name: "Markdown source" })).toBeInTheDocument()
-    expect(screen.getByText("新的长期主线")).toBeInTheDocument()
+    expect(screen.getByText("New long-term thread")).toBeInTheDocument()
 
     fireEvent.click(within(nav).getByRole("button", { name: /Long-term tasks/ }))
     expect(await screen.findByText("No threads yet")).toBeInTheDocument()

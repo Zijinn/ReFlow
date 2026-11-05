@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: ReFlow API
-  version: 2.5.0
+  version: 2.5.1
   description: Versioned API shared by ReFlow desktop, PWA, and future mobile clients.
   license:
     name: GPL-3.0-only
@@ -1818,6 +1818,55 @@ paths:
           description: Tag deleted and removed from every paper.
         "404":
           $ref: "#/components/responses/Problem"
+  /api/v1/tasks/import:
+    post:
+      operationId: importTasks
+      tags: [tasks]
+      description: >-
+        Validate the whole outline before atomically creating its thread, layers,
+        tasks, assignments and steps. Save map_markdown verbatim as source.
+        import_id is scoped to the profile. Retry the same ID and identical field
+        values to replay the original TaskThread without additional writes or
+        mutation events; JSON key order and formatting do not affect identity.
+        Changing either outline or source with the same ID is a conflict.
+        Deleting the thread or restoring the library clears its retry receipt.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskImportRequest"
+      responses:
+        "201":
+          description: Complete thread created in one transaction.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskThread"
+        "200":
+          description: Original committed TaskThread replayed for an identical import.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskThread"
+        "400":
+          description: Invalid or incomplete outline; code invalid_task_import. No rows are created.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          description: import_id_conflict; the ID already committed another payload. No rows are created.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "413":
+          description: Request exceeds the 1 MiB JSON body limit. No rows are created.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/tasks/threads:
     get:
       operationId: listTaskThreads
@@ -2657,8 +2706,15 @@ components:
           const: ok
     Status:
       type: object
-      required: [status, version, api_version, database_ready, capabilities]
+      required: [status, version, api_version, database_ready, capabilities, library_epoch]
       properties:
+        library_epoch:
+          type: string
+          description: >-
+            Local library identity used to guard offline state mutations. Rotated
+            atomically after a successful restore and never imported from backups
+            or portable snapshots. Clients must confirm it before replaying queued
+            mutations; degraded database status may report an empty string.
         status:
           type: string
           enum: [ready, degraded]
@@ -2939,6 +2995,14 @@ components:
       type: object
       required: [mutation_id]
       properties:
+        library_epoch:
+          type: string
+          description: >-
+            Optional local library epoch from GET /api/v1/status. When non-empty,
+            compared with the current local epoch inside the state write transaction;
+            a mismatch returns 409 library_changed without writing state. Omitted or
+            empty values preserve compatibility with legacy clients. Offline clients
+            should always include the confirmed non-empty epoch.
         mutation_id:
           type: string
           format: uuid
@@ -3458,6 +3522,63 @@ components:
             the label. False keeps color as it was, colors the chip and dot as
             before, and only drops the row's leading block — which is what lets
             a label group papers without ranking them.
+    TaskImportRequest:
+      type: object
+      additionalProperties: false
+      required: [import_id, outline, map_markdown]
+      description: >-
+        All nested fields are required and non-null, including done:false and
+        empty steps arrays. Labels must contain non-whitespace text and may have
+        at most 500 Unicode characters. Each collection has at most 500 entries;
+        the complete outline has at most 10000 total layers, tasks and steps and
+        must contain at least one task. Empty layers and no-step tasks are legal.
+      properties:
+        import_id:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Non-whitespace retry ID; reuse only for the same outline and source.
+        outline:
+          type: object
+          additionalProperties: false
+          required: [thread, layers]
+          properties:
+            thread: { type: string, minLength: 1, maxLength: 500 }
+            layers:
+              type: array
+              minItems: 1
+              maxItems: 500
+              items:
+                type: object
+                additionalProperties: false
+                required: [title, tasks]
+                properties:
+                  title: { type: string, minLength: 1, maxLength: 500 }
+                  tasks:
+                    type: array
+                    maxItems: 500
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [title, steps]
+                      properties:
+                        title: { type: string, minLength: 1, maxLength: 500 }
+                        steps:
+                          type: array
+                          maxItems: 500
+                          items:
+                            type: object
+                            additionalProperties: false
+                            required: [name, done]
+                            properties:
+                              name: { type: string, minLength: 1, maxLength: 500 }
+                              done:
+                                type: boolean
+                                description: Done steps receive a server timestamp; an empty checklist is not closed.
+        map_markdown:
+          type: string
+          maxLength: 20000
+          description: Original source, saved verbatim; the outline is authoritative.
     TaskThread:
       type: object
       description: >

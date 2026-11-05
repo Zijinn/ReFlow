@@ -227,12 +227,18 @@ func RestoreBackup(ctx context.Context, db *sql.DB, document BackupDocument) err
 		formatTime(time.Now().UTC()), formatTime(time.Now().UTC())); err != nil {
 		return fmt.Errorf("recover restored jobs: %w", err)
 	}
+	if err := clearTaskImportReceipts(ctx, tx); err != nil {
+		return err
+	}
 	violations, err := countForeignKeyViolations(ctx, tx)
 	if err != nil {
 		return err
 	}
 	if violations > 0 {
 		return fmt.Errorf("backup restore would leave %d foreign key violations", violations)
+	}
+	if err := advanceLibraryEpoch(ctx, tx); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit backup restore: %w", err)

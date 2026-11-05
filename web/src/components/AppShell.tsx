@@ -82,13 +82,20 @@ import type {
 import { applyCanvas } from "../lib/canvas"
 import { useTranslation } from "../lib/i18n"
 import { useOnlineState } from "../lib/online"
+import { listenLibraryEvents, refreshLibraryBoundary } from "../lib/libraryEvents"
 import { keyboardChord } from "../lib/shortcuts"
 import { applyTheme } from "../lib/theme"
 import {
   clearOfflineStorage,
   enqueueStateMutation,
   flushMutationOutbox,
+  getGeneration,
+  getKnownLibraryEpoch,
+  invalidateOfflineCache,
+  quarantineStateMutation,
+  reconcileLibraryEpoch,
   queueStateMutation,
+  subscribeOfflineChanges,
 } from "../offline/database"
 import { useReaderStore, type PaneLayout } from "../store/reader"
 import { toast } from "../store/toast"
@@ -96,6 +103,7 @@ import { Sidebar } from "./Sidebar"
 import { ShellActions } from "./ShellActions"
 import { TimelinePane } from "./TimelinePane"
 import { ConfirmDialog } from "./ConfirmDialog"
+import { OfflineRecoveryDialog } from "./OfflineRecoveryDialog"
 import { MobileNav } from "./MobileNav"
 import { MobileLibraryDialog } from "./MobileLibraryDialog"
 import { PaneDivider } from "./PaneDivider"
@@ -323,12 +331,97 @@ export function AppShell() {
 
   const status = useQuery({
     queryKey: ["server-status"],
-    queryFn: ({ signal }) => getServerStatus(signal),
+    queryFn: async ({ signal }) => {
+      const generation = getGeneration()
+      const storedEpoch = await getKnownLibraryEpoch()
+      const value = await getServerStatus(signal)
+      if (generation !== getGeneration()) throw new Error("Library changed during status request")
+      return { ...value, generationAtRequest: generation, storedEpochAtRequest: storedEpoch }
+    },
     retry: false,
     refetchInterval: 30_000,
   })
   const bootstrapState = getBootstrapState(status)
-  const libraryEnabled = bootstrapState === "ready"
+  const [boundEpoch, setBoundEpoch] = useState<string | null>(null)
+  const [epochError, setEpochError] = useState<Error | null>(null)
+  const activeBoundary = useRef<Promise<void> | null>(null)
+  const boundaryQueued = useRef(false)
+  const serverEpoch = status.data?.library_epoch
+  // Old mock/legacy servers may render read-only data, but no unbound mutation
+  // is replayed. The current server always supplies an epoch before data loads.
+  const libraryEnabled = bootstrapState === "ready" && (!serverEpoch || boundEpoch === serverEpoch)
+  const recoverLibrary = useCallback((): Promise<void> => {
+    boundaryQueued.current = true
+    if (activeBoundary.current) {
+      void invalidateOfflineCache().catch(() => undefined)
+      return activeBoundary.current
+    }
+    activeBoundary.current = (async () => {
+      do {
+        boundaryQueued.current = false
+        setBoundEpoch(null)
+        try {
+          const epoch = await refreshLibraryBoundary(queryClient)
+          if (boundaryQueued.current) continue
+          if (boundEpoch !== epoch) {
+            selectEntry(null)
+            setScope({ kind: "today", title: "Today" })
+            automaticTranslationAttempts.current.clear()
+            automaticTagAttempts.current.clear()
+          }
+          setBoundEpoch(epoch)
+          setEpochError(null)
+          const completed = await flushMutationOutbox()
+          if (completed > 0) await queryClient.invalidateQueries()
+        } catch (error: unknown) {
+          if (boundaryQueued.current) continue
+          setEpochError(error instanceof Error ? error : new Error("Library recovery failed"))
+          throw error
+        }
+      } while (boundaryQueued.current)
+    })().finally(() => { activeBoundary.current = null })
+    return activeBoundary.current
+  }, [boundEpoch, queryClient, selectEntry, setScope])
+  useEffect(() => {
+    if (bootstrapState !== "ready" || !serverEpoch || activeBoundary.current) return
+    const statusGeneration = status.data?.generationAtRequest
+    if (statusGeneration !== getGeneration()) return
+    let cancelled = false
+    void (async () => {
+      try {
+        const previous = await getKnownLibraryEpoch()
+        if (cancelled || statusGeneration !== getGeneration()) return
+        const result = await reconcileLibraryEpoch(serverEpoch, status.data?.storedEpochAtRequest)
+        if (cancelled) return
+        if (result.changed) {
+          await queryClient.cancelQueries({ predicate: (query) => query.queryKey[0] !== "server-status" })
+          await queryClient.resetQueries({ predicate: (query) => query.queryKey[0] !== "server-status" })
+          if (previous && previous !== serverEpoch) {
+            selectEntry(null)
+            setScope({ kind: "today", title: "Today" })
+            automaticTranslationAttempts.current.clear()
+            automaticTagAttempts.current.clear()
+          }
+        }
+        if (!cancelled && result.generation === getGeneration()) { setBoundEpoch(serverEpoch); setEpochError(null) }
+      } catch (error) {
+        if (!cancelled) setEpochError(error instanceof Error ? error : new Error("Offline storage unavailable"))
+      }
+    })()
+    return () => { cancelled = true }
+  }, [bootstrapState, queryClient, selectEntry, serverEpoch, setScope, status.data?.generationAtRequest, status.data?.storedEpochAtRequest, status.dataUpdatedAt])
+  useEffect(() => {
+    if (!boundEpoch) return
+    let mounted = true
+    const unsubscribe = subscribeOfflineChanges(() => {
+      void getKnownLibraryEpoch().then((epoch) => {
+        if (mounted && !activeBoundary.current && epoch && epoch !== boundEpoch) {
+          void recoverLibrary().catch(() => toast(t("offlineRecoveryFailed")))
+        }
+      }).catch(() => toast(t("offlineRecoveryFailed")))
+    })
+    return () => { mounted = false; unsubscribe() }
+  }, [boundEpoch, recoverLibrary, t])
 
   // One-time migration: highlights used to live in localStorage only. Upload
   // any legacy annotations, then clear the local copy so the server becomes
@@ -643,34 +736,44 @@ export function AppShell() {
     async ({ entry, patch }: { entry: Entry; patch: Partial<EntryState> }) => {
       const mutationID = crypto.randomUUID()
       const deviceTime = new Date().toISOString()
+      const operationGeneration = getGeneration()
+      const libraryEpoch = boundEpoch
+      const record = { mutationID, entryID: entry.id, patch, deviceTime, createdAt: Date.now(), libraryEpoch }
       try {
-        return await queueStateMutation(() =>
-          updateEntryState(entry.id, patch, mutationID, deviceTime),
-        )
-      } catch (error) {
-        if (error instanceof APIError) throw error
-        await enqueueStateMutation({
-          mutationID,
-          entryID: entry.id,
-          patch,
-          deviceTime,
-          createdAt: Date.now(),
+        const state = await queueStateMutation(async () => {
+          if (!libraryEpoch || operationGeneration !== getGeneration()) throw new Error("Library changed before mutation")
+          return updateEntryState(entry.id, patch, mutationID, deviceTime, libraryEpoch)
         })
-        return { ...entry.state, ...patch, updated_at: deviceTime }
+        return { state, generation: operationGeneration, record }
+      } catch (error) {
+        if ((error instanceof APIError && error.code === "library_changed") || operationGeneration !== getGeneration()) {
+          await quarantineStateMutation(record)
+          void recoverLibrary().catch(() => toast(t("offlineRecoveryFailed")))
+          throw error
+        }
+        if (error instanceof APIError) throw error
+        await enqueueStateMutation(record)
+        if (!libraryEpoch || operationGeneration !== getGeneration()) throw error
+        return { state: { ...entry.state, ...patch, updated_at: deviceTime }, generation: operationGeneration, record }
       }
     },
-    [],
+    [boundEpoch, recoverLibrary, t],
   )
   const stateMutation = useMutation({
     mutationFn: stateMutationFn,
-    onSuccess: (state, { entry }) => applyEntryStateToCache(entry, state),
+    onSuccess: (result, { entry }) => {
+      if (result.generation !== getGeneration()) return quarantineStateMutation(result.record)
+      applyEntryStateToCache(entry, result.state)
+    },
     onError: () => toast(t("stateUpdateFailed")),
   })
-  // The automatic mark-read on article open runs through its own mutation so
-  // reader action buttons don't flash disabled every time an article opens.
+  // Automatic mark-read uses the same epoch fence without flashing action buttons.
   const autoReadMutation = useMutation({
     mutationFn: stateMutationFn,
-    onSuccess: (state, { entry }) => applyEntryStateToCache(entry, state),
+    onSuccess: (result, { entry }) => {
+      if (result.generation !== getGeneration()) return quarantineStateMutation(result.record)
+      applyEntryStateToCache(entry, result.state)
+    },
   })
   const tagMutation = useMutation({
     mutationFn: ({ entryID, tagIDs }: { entryID: string; tagIDs: string[] }) =>
@@ -773,8 +876,7 @@ export function AppShell() {
   const restoreMutation = useMutation({
     mutationFn: restoreBackup,
     onSuccess: async () => {
-      await clearOfflineStorage()
-      queryClient.clear()
+      await recoverLibrary()
       setPreferencesOpen(false)
       // 这是真的关闭（不是二级对话框的往返），所以沿用旧行为：下次打开回界面栏。
       setPreferencesTab("interface")
@@ -1010,83 +1112,10 @@ export function AppShell() {
   useEffect(() => {
     if (!libraryEnabled || !("EventSource" in window)) return
     const source = new EventSource("/api/v1/events")
-    let hasOpened = false
-    // Coalesce bursts of SSE events (e.g. an entry.state storm) into a single
-    // trailing invalidation per query key.
-    const debounceTimers = new Map<string, number>()
-    const scheduleInvalidate = (queryKey: string[]) => {
-      const id = queryKey.join("")
-      window.clearTimeout(debounceTimers.get(id))
-      debounceTimers.set(
-        id,
-        window.setTimeout(() => {
-          debounceTimers.delete(id)
-          void queryClient.invalidateQueries({ queryKey })
-        }, 300),
-      )
-    }
-    const refresh = () => {
-      scheduleInvalidate(["entries"])
-      scheduleInvalidate(["entry"])
-      scheduleInvalidate(["subscriptions"])
-    }
-    const subscriptionRefresh = () => {
-      scheduleInvalidate(["subscriptions"])
-      scheduleInvalidate(["folders"])
-      scheduleInvalidate(["entries"])
-    }
-    for (const eventName of [
-      "feed.updated",
-      "entry.updated",
-      "entry.state",
-      "entry.bulk_state",
-      "job.succeeded",
-      "library.restored",
-    ]) {
-      source.addEventListener(eventName, refresh)
-    }
-    source.addEventListener("subscriptions.updated", subscriptionRefresh)
-    source.addEventListener("entry.annotations", () => scheduleInvalidate(["annotations"]))
-    source.addEventListener("job.failed", () => {
-      // Feed refresh failures surface through subscription error state.
-      scheduleInvalidate(["subscriptions"])
-      void queryClient.invalidateQueries({ queryKey: ["job"] })
-    })
-    source.addEventListener(
-      "sync.completed",
-      () => void queryClient.invalidateQueries({ queryKey: ["sync-accounts"] }),
-    )
-    const aiRefresh = () => {
-      scheduleInvalidate(["ai-results"])
-      scheduleInvalidate(["entries"])
-      scheduleInvalidate(["entry"])
-      scheduleInvalidate(["ai-chat"])
-      scheduleInvalidate(["ai-profiles"])
-      scheduleInvalidate(["ai-usage"])
-      scheduleInvalidate(["tags"])
-    }
-    source.addEventListener("ai.result", aiRefresh)
-    source.addEventListener("ai.chat", aiRefresh)
-    source.addEventListener("open", () => {
-      setSSEState("live")
-      if (!hasOpened) {
-        hasOpened = true
-        return
-      }
-      // A re-open means events may have been dropped while disconnected.
-      void invalidateLibrary()
-      void flushMutationOutbox().then((completed) => {
-        if (completed > 0) void invalidateLibrary()
-      })
-    })
-    source.addEventListener("error", () => {
-      if (source.readyState !== EventSource.CLOSED) setSSEState("reconnecting")
-    })
-    return () => {
-      source.close()
-      for (const timer of debounceTimers.values()) window.clearTimeout(timer)
-    }
-  }, [invalidateLibrary, libraryEnabled, queryClient, setSSEState])
+    return listenLibraryEvents(source, queryClient, () => {
+      void recoverLibrary().catch(() => toast(t("offlineRecoveryFailed")))
+    }, setSSEState)
+  }, [libraryEnabled, queryClient, recoverLibrary, setSSEState, t])
 
   useEffect(() => {
     if (!libraryEnabled || !online) return
@@ -1157,11 +1186,11 @@ export function AppShell() {
     shortcuts,
   ])
 
-  if (bootstrapState !== "ready") {
+  if (bootstrapState !== "ready" || !libraryEnabled) {
     return (
       <BootstrapBoundary
-        state={bootstrapState}
-        error={status.error}
+        state={bootstrapState === "ready" ? (epochError ? "error" : "loading") : bootstrapState}
+        error={epochError ?? status.error}
         retrying={status.isFetching}
         onRetry={() => void status.refetch()}
         pairing={
@@ -1389,6 +1418,10 @@ export function AppShell() {
           onScopeChange={setScope}
         />
         {!online && <div className="offline-banner">{t("offlineMode")}</div>}
+        <OfflineRecoveryDialog onRecovered={async () => {
+          const completed = await flushMutationOutbox()
+          if (completed > 0) await queryClient.invalidateQueries()
+        }} />
         <Toaster />
         {addOpen && (
           <Suspense fallback={null}>

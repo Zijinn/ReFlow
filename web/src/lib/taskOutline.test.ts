@@ -41,6 +41,37 @@ describe("parseTaskOutline", () => {
 })
 
 describe("taskThreadToMarkdown", () => {
+  it("ignores stale editable source and preserves current ordering and completion", () => {
+    const thread = {
+      name: "Current thread",
+      map_markdown: "# Old name\n## Removed layer\n- Old task\n  - Old step",
+      layers: [
+        { name: "Second", position: 1, item_count: 1 },
+        { name: "First", position: 0, item_count: 2 },
+      ],
+      items: [
+        { title: "Later task", position: 1, assignments: [{ layer_position: 0, steps: [] }] },
+        {
+          title: "Updated task", position: 0,
+          assignments: [
+            { layer_position: 1, steps: [{ name: "Second step", done: false }] },
+            { layer_position: 0, steps: [{ name: "Completed step", done: true }] },
+          ],
+        },
+      ],
+    }
+    const source = thread.map_markdown
+    const markdown = taskThreadToMarkdown(thread)
+    expect(markdown).toBe("# Current thread\n## First\n- Updated task\n  - [x] Completed step\n- Later task\n## Second\n- Updated task\n  - Second step")
+    expect(thread.map_markdown).toBe(source)
+    expect(thread.layers[0]?.name).toBe("Second")
+    expect(thread.items[0]?.title).toBe("Later task")
+    const parsed = parseTaskOutline(markdown)
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    expect(parsed.outline.layers[0]?.tasks[0]?.steps[0]?.done).toBe(true)
+    expect(parsed.outline.layers[1]?.tasks[0]?.steps[0]?.done).toBe(false)
+  })
   it("serializes the authoritative tree when no source is stored", () => {
     const markdown = taskThreadToMarkdown({
       name: "论文项目",

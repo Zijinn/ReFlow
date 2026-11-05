@@ -1,17 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowRight, Plus, TreeStructure } from "@phosphor-icons/react"
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 
-import {
-  createTaskAssignment,
-  createTaskItem,
-  createTaskLayer,
-  createTaskStep,
-  createTaskThread,
-  listTaskThreads,
-  updateTaskStep,
-  updateTaskThread,
-} from "../../api/client"
+import { APIError, importTaskOutline, listTaskThreads } from "../../api/client"
+import { ConfirmDialog } from "../ConfirmDialog"
 import { useTranslation } from "../../lib/i18n"
 import { useOnlineState } from "../../lib/online"
 import { toast } from "../../store/toast"
@@ -22,41 +14,48 @@ import {
   type TaskOutline,
 } from "../../lib/taskOutline"
 
-const DEFAULT_MARKDOWN = `# 新的长期主线
-## 第一层
-- 先写下一个任务
-  - 再写它的第一步
-## 第二层
-- 这一层会在上一层收口后解锁
-`
-
 export function TaskMindMap(props: { offline?: boolean; onImported: () => void }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const detected = useOnlineState()
   const online = props.offline === undefined ? detected : !props.offline
-  const [markdown, setMarkdown] = useState(DEFAULT_MARKDOWN)
+  const [markdown, setMarkdown] = useState(() => t("taskMindDefaultSource"))
   const [selectedThread, setSelectedThread] = useState("")
   const [importing, setImporting] = useState(false)
+  const [importError, setImportError] = useState("")
+  const [savedDraft, setSavedDraft] = useState<string | null>(null)
+  const [replacement, setReplacement] = useState<string | null>(null)
+  const importAttempt = useRef<{ source: string; id: string } | null>(null)
+  const importLock = useRef(false)
 
   const threadsQuery = useQuery({
     queryKey: TASK_QUERY_KEY,
     queryFn: ({ signal }: { signal: AbortSignal }) => listTaskThreads(signal),
   })
   const threads = useMemo(() => threadsQuery.data?.items ?? [], [threadsQuery.data?.items])
+  const thread = threads.find((entry) => entry.id === selectedThread)
   const parsed = useMemo(() => parseTaskOutline(markdown), [markdown])
 
-  const loadThread = (threadID: string) => {
-    setSelectedThread(threadID)
-    if (!threadID) {
-      setMarkdown(DEFAULT_MARKDOWN)
-      return
-    }
-    const thread = threads.find((entry) => entry.id === threadID)
-    if (thread) setMarkdown(taskThreadToMarkdown(thread))
+  const editDraft = (source: string) => {
+    if (source === markdown) return
+    setMarkdown(source)
+    importAttempt.current = null
+    setImportError("")
+  }
+
+  const requestReplacement = (source: string) => {
+    if (source !== markdown) setReplacement(source)
+  }
+
+  const confirmReplacement = () => {
+    if (replacement === null) return
+    setSavedDraft(markdown)
+    editDraft(replacement)
+    setReplacement(null)
   }
 
   const importOutline = async () => {
+    if (importLock.current) return
     if (!online) {
       toast(t("workbenchOfflineHint"))
       return
@@ -65,29 +64,32 @@ export function TaskMindMap(props: { offline?: boolean; onImported: () => void }
       toast(t("taskMindInvalid"))
       return
     }
+    if (importAttempt.current?.source !== markdown) {
+      importAttempt.current = { source: markdown, id: crypto.randomUUID() }
+    }
+    const attempt = importAttempt.current
+    importLock.current = true
     setImporting(true)
+    setImportError("")
     try {
-      const outline = parsed.outline
-      const thread = await createTaskThread({ name: outline.thread })
-      await updateTaskThread(thread.id, { map_markdown: markdown.trim() })
-      for (const layer of outline.layers) {
-        const createdLayer = await createTaskLayer(thread.id, layer.title)
-        for (const task of layer.tasks) {
-          const item = await createTaskItem(thread.id, { title: task.title })
-          const assignment = await createTaskAssignment(item.id, { layer_id: createdLayer.id })
-          for (const step of task.steps) {
-            const createdStep = await createTaskStep(assignment.id, step.name)
-            if (step.done) await updateTaskStep(createdStep.id, { done: true })
-          }
-        }
-      }
+      const imported = await importTaskOutline({
+        import_id: attempt.id,
+        outline: parsed.outline,
+        map_markdown: attempt.source,
+      })
       await queryClient.invalidateQueries({ queryKey: TASK_QUERY_KEY })
       toast(t("taskMindImported"))
-      setSelectedThread(thread.id)
+      setSelectedThread(imported.id)
       props.onImported()
-    } catch {
-      toast(t("taskMindImportFailed"))
+    } catch (error) {
+      const detail = error instanceof APIError
+        ? [error.message, `HTTP ${error.status}`, error.code, error.requestID].filter(Boolean).join(" · ")
+        : error instanceof Error ? error.message : ""
+      const message = [t("taskMindImportFailed"), detail].filter(Boolean).join(" ")
+      setImportError(message)
+      toast(message)
     } finally {
+      importLock.current = false
       setImporting(false)
     }
   }
@@ -99,20 +101,53 @@ export function TaskMindMap(props: { offline?: boolean; onImported: () => void }
           <h2>{t("taskMindTitle")}</h2>
           <p>{t("taskMindHint")}</p>
         </div>
-        <div className="wb-tm-mind-actions">
+        <div className="wb-tm-mind-actions" style={{ flexWrap: "wrap", minWidth: 0 }}>
           <select
             className="select-input"
             value={selectedThread}
             aria-label={t("taskMindLoad")}
-            onChange={(event) => loadThread(event.target.value)}
+            disabled={importing}
+            onChange={(event) => setSelectedThread(event.target.value)}
           >
             <option value="">{t("taskMindNew")}</option>
-            {threads.map((thread) => (
-              <option key={thread.id} value={thread.id}>
-                {thread.name}
-              </option>
+            {threads.map((entry) => (
+              <option key={entry.id} value={entry.id}>{entry.name}</option>
             ))}
           </select>
+          <button
+            type="button"
+            className="wb-btn"
+            disabled={importing || !thread?.map_markdown?.trim()}
+            onClick={() => thread && requestReplacement(thread.map_markdown)}
+          >
+            {t("taskMindLoadOriginal")}
+          </button>
+          <button
+            type="button"
+            className="wb-btn"
+            disabled={importing || !thread}
+            onClick={() => thread && requestReplacement(taskThreadToMarkdown(thread))}
+          >
+            {t("taskMindGenerateCurrent")}
+          </button>
+          <button
+            type="button"
+            className="wb-btn"
+            disabled={importing}
+            onClick={() => requestReplacement(t("taskMindDefaultSource"))}
+          >
+            {t("taskMindNewDraft")}
+          </button>
+          {savedDraft !== null && (
+            <button
+              type="button"
+              className="wb-btn"
+              disabled={importing}
+              onClick={() => requestReplacement(savedDraft)}
+            >
+              {t("taskMindRestoreDraft")}
+            </button>
+          )}
           <button
             type="button"
             className="wb-btn wb-btn--primary"
@@ -130,6 +165,7 @@ export function TaskMindMap(props: { offline?: boolean; onImported: () => void }
           </button>
         </div>
       </div>
+      {importError && <p role="alert">{importError}</p>}
 
       <div className="wb-tm-mind-split">
         <section className="wb-tm-mind-editor" aria-label={t("taskMindSource")}>
@@ -141,9 +177,13 @@ export function TaskMindMap(props: { offline?: boolean; onImported: () => void }
             className="wb-tm-mind-textarea"
             value={markdown}
             spellCheck={false}
-            onChange={(event) => setMarkdown(event.target.value)}
+            disabled={replacement !== null}
+            onChange={(event) => editDraft(event.target.value)}
             aria-label={t("taskMindSource")}
+            aria-describedby="task-mind-source-hint task-mind-limits-hint"
           />
+          <p id="task-mind-source-hint" className="wb-tm-mind-foot">{t("taskMindSourceHint")}</p>
+          <p id="task-mind-limits-hint" className="wb-tm-mind-foot">{t("taskMindLimitsHint")}</p>
           <p className="wb-tm-mind-foot">{t("taskMindExistingHint")}</p>
         </section>
 
@@ -165,6 +205,12 @@ export function TaskMindMap(props: { offline?: boolean; onImported: () => void }
           )}
         </section>
       </div>
+      <ConfirmDialog
+        open={replacement !== null}
+        message={t("taskMindReplaceConfirm")}
+        onConfirm={confirmReplacement}
+        onOpenChange={(open) => { if (!open) setReplacement(null) }}
+      />
     </div>
   )
 }

@@ -274,6 +274,16 @@ func UpdateEntryState(ctx context.Context, db *sql.DB, profileID, entryID string
 	}
 	defer tx.Rollback()
 
+	if patch.LibraryEpoch != "" {
+		epoch, err := libraryEpoch(ctx, tx)
+		if err != nil {
+			return domain.EntryState{}, err
+		}
+		if epoch != patch.LibraryEpoch {
+			return domain.EntryState{}, ErrLibraryChanged
+		}
+	}
+
 	var exists bool
 	if err := tx.QueryRowContext(ctx, `
 		SELECT EXISTS(

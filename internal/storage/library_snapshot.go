@@ -189,12 +189,18 @@ func RestoreLibrarySnapshot(ctx context.Context, db *sql.DB, document BackupDocu
 			FROM entries e LEFT JOIN entry_contents ec ON ec.entry_id = e.id`); err != nil {
 		return fmt.Errorf("rebuild search index: %w", err)
 	}
+	if err := clearTaskImportReceipts(ctx, tx); err != nil {
+		return err
+	}
 	violations, err := countForeignKeyViolations(ctx, tx)
 	if err != nil {
 		return err
 	}
 	if violations > 0 {
 		return fmt.Errorf("library snapshot restore would leave %d foreign key violations", violations)
+	}
+	if err := advanceLibraryEpoch(ctx, tx); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit snapshot restore: %w", err)

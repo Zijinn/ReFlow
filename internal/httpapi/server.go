@@ -271,6 +271,8 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), time.Second)
 	defer cancel()
 	ready := storage.Ready(ctx, s.db) == nil
+	epoch, epochErr := storage.LibraryEpoch(ctx, s.db)
+	ready = ready && epochErr == nil
 	state := "ready"
 	if !ready {
 		state = "degraded"
@@ -295,6 +297,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		"version":              version.Version,
 		"api_version":          version.APIVersion,
 		"database_ready":       ready,
+		"library_epoch":        epoch,
 		"capabilities":         capabilities,
 		"device_auth_required": authRequired,
 		"device_authenticated": deviceAuthenticated,
