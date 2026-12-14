@@ -1,3 +1,4 @@
+import { usePaperFocus } from "./usePaperFocus"
 // 月历浮层（DatePickerCell）的样式跟着在投页那份引入：ESM 里同一个模块只会
 // 进一次产物，所以这里再 import 一次不会把 submitted-picker.css 拷第二份进 chunk；
 // 求值顺序仍旧排在 main.tsx 那一串 styles.css / phase*.css 之后（见该文件开头）。
@@ -424,6 +425,8 @@ function TagCell(props: {
 }
 
 export function ResearchPage(props: {
+  focusPaperID?: string | null
+  onFocusConsumed?: () => void
   papers: ResearchPaper[]
   tags: ResearchTag[]
   offline?: boolean
@@ -441,7 +444,7 @@ export function ResearchPage(props: {
   const { t } = useTranslation()
   const [search, setSearch] = useState("")
   const [tagFilter, setTagFilter] = useState("")
-  const [expandedID, setExpandedID] = useState<string | null>(null)
+  const { mountedFocus, expandedID, setExpandedID } = usePaperFocus(props.focusPaperID, props.onFocusConsumed)
   const [sortMode, setSortMode] = useState<SortMode>("manual")
   const sorting = sortMode !== "manual"
 
@@ -646,7 +649,7 @@ export function ResearchPage(props: {
                       id={paper.id}
                       onReorder={reorder}
                       dataPaperID={paper.id}
-                      className={hue ? "wb-row--tinted" : undefined}
+                      className={[hue && "wb-row--tinted", mountedFocus === paper.id && "wb-row--flash"].filter(Boolean).join(" ")}
                       // 自定义属性里放的是 var(--wb-hue-*) 这条引用本身：CSS 变量
                       // 允许持有 var()，于是浅深两档跟着令牌走，一行代码都不用在
                       // 样式表里挑颜色（也不新增任何色板令牌）。

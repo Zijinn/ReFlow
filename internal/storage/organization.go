@@ -181,7 +181,7 @@ func SetEntryTags(ctx context.Context, db *sql.DB, profileID, entryID string, ta
 	defer tx.Rollback()
 	var exists bool
 	if err := tx.QueryRowContext(ctx, `
-		SELECT EXISTS(SELECT 1 FROM entries e JOIN subscriptions s ON s.feed_id = e.feed_id
+		SELECT EXISTS(SELECT 1 FROM entries e JOIN library_entry_memberships s ON s.entry_id = e.id
 		WHERE e.id = ? AND s.profile_id = ?)`, entryID, profileID).Scan(&exists); err != nil {
 		return err
 	}
@@ -227,7 +227,7 @@ func AddEntryTagsByName(ctx context.Context, db *sql.DB, profileID, entryID stri
 	defer tx.Rollback()
 	var exists bool
 	if err := tx.QueryRowContext(ctx, `
-		SELECT EXISTS(SELECT 1 FROM entries e JOIN subscriptions s ON s.feed_id = e.feed_id
+		SELECT EXISTS(SELECT 1 FROM entries e JOIN library_entry_memberships s ON s.entry_id = e.id
 		WHERE e.id = ? AND s.profile_id = ?)`, entryID, profileID).Scan(&exists); err != nil {
 		return err
 	}
@@ -406,6 +406,15 @@ func ApplyRulesToFeed(ctx context.Context, db *sql.DB, profileID, feedID string,
 		return err
 	}
 	defer tx.Rollback()
+	// A feed can still refresh for another profile after this one unsubscribes.
+	// Rules must not create a new entry-state membership in an archived library.
+	var active bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM active_subscriptions WHERE profile_id=? AND feed_id=?)", profileID, feedID).Scan(&active); err != nil {
+		return err
+	}
+	if !active {
+		return nil
+	}
 	now := formatTime(time.Now().UTC())
 	for _, rule := range rules {
 		if !rule.Enabled {

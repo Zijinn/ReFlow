@@ -516,6 +516,30 @@ describe("Workbench research tags", () => {
 })
 
 describe("Workbench navigation", () => {
+  it.each(["research", "submitted", "published"] as const)(
+    "opens the selected %s paper from the overview, even when it is not the first row",
+    async (kind) => {
+      papersByKind[kind] = [
+        paper({ id: "one", kind, title: "First row" }),
+        paper({ id: "two", kind, title: "Selected row" }),
+      ]
+      const { container } = renderWorkbench()
+      fireEvent.click(await screen.findByRole("button", { name: /^Paper mix/ }))
+      fireEvent.click(
+        within(screen.getByRole("dialog")).getByRole("button", { name: /Selected row/ }),
+      )
+      expect(useReaderStore.getState().workbenchTab).toBe(kind)
+      await waitFor(() =>
+        expect(
+          container.querySelector('tr[data-paper-id="two"] button[aria-expanded="true"]'),
+        ).toBeInTheDocument(),
+      )
+      expect(
+        container.querySelector('tr[data-paper-id="one"] button[aria-expanded="true"]'),
+      ).toBeNull()
+    },
+  )
+
   it("keeps the tab bar on top of the content, not in a side rail", async () => {
     renderWorkbench()
     const nav = await screen.findByRole("navigation", { name: "Research Workspace" })
@@ -536,7 +560,10 @@ describe("Workbench navigation", () => {
     ]
     renderWorkbench()
     goToCalendar()
-    fireEvent.click(await screen.findByRole("button", { name: /Submitted One/ }))
+    const month = (
+      await screen.findByText("S001", { selector: ".wb-cal-event-code" })
+    ).closest(".wb-cal-grid") as HTMLElement
+    fireEvent.click(within(month).getByRole("button", { name: /Submitted One/ }))
     // The click switches to the submissions table and opens that row.
     expect(await screen.findByRole("button", { name: "Collapse details" })).toBeInTheDocument()
     expect(screen.getByText("Submitted One")).toBeInTheDocument()
@@ -555,7 +582,10 @@ describe("Workbench navigation", () => {
     ]
     renderWorkbench()
     goToCalendar()
-    const event = await screen.findByRole("button", { name: /Robustness Rewrite/ })
+    const month = (
+      await screen.findByText("R001", { selector: ".wb-cal-event-code" })
+    ).closest(".wb-cal-grid") as HTMLElement
+    const event = within(month).getByRole("button", { name: /Robustness Rewrite/ })
     expect(event.querySelector(".wb-cal-event-code")?.textContent).toBe("R001")
     fireEvent.click(event)
     await waitFor(() => expect(document.querySelector(".wb-calendar")).toBeNull())
@@ -636,16 +666,27 @@ describe("Task focus and linked chip", () => {
     expect(chip).toBeEnabled()
   })
 
-  it("disables the chip while an open linked task exists", async () => {
+  it("opens the matching task and allows a different action on the same paper", async () => {
     papersByKind.research = [
       paper({ id: "r-linked", title: "Linked paper", next_action: "Run checks" }),
+      paper({ id: "r-other", title: "New action", next_action: "Draft" }),
     ]
     vi.mocked(api.listQuickTasks).mockResolvedValue({
-      items: [quickTask({ paper_id: "r-linked" })],
+      items: [
+        quickTask({ id: "q-linked", paper_id: "r-linked", title: "Run checks" }),
+        quickTask({ id: "q-other", paper_id: "r-other", title: "Read" }),
+      ],
     })
     renderWorkbench()
     goToTab(/Working papers/)
-    expect(await screen.findByRole("button", { name: "Added to tasks" })).toBeDisabled()
+    const linked = await screen.findByRole("button", { name: "Added to tasks" })
+    expect(screen.getByRole("button", { name: "Add to tasks" })).toBeEnabled()
+    fireEvent.click(linked)
+    expect(await screen.findByText("Run checks")).toBeInTheDocument()
+    expect(useReaderStore.getState().workbenchModule).toBe("tasks")
+    expect(api.createQuickTask).not.toHaveBeenCalled()
+    fireEvent.click(within(document.querySelector('[data-quick-task-id="q-linked"]') as HTMLElement).getByRole("button", { name: /Linked paper/ }))
+    await waitFor(() => expect(document.querySelector('[data-paper-id="r-linked"]')).toBeInTheDocument())
   })
 })
 
@@ -693,11 +734,13 @@ describe("Workbench AI panel", () => {
   // rather than clicking a button that cannot answer yet.
   async function ask(text: string) {
     const box = await screen.findByLabelText("Ask about the papers in this tab")
-    const send = () => screen.getByRole("button", { name: "Ask" })
+    const form = box.closest("form")
+    if (!form) throw new Error("Missing chat composer")
+    const send = within(form).getByRole("button", { name: "Ask" })
     fireEvent.change(box, { target: { value: text } })
-    await waitFor(() => expect(send()).not.toBeDisabled())
+    await waitFor(() => expect(send).not.toBeDisabled())
     const before = vi.mocked(api.startAIPaperChat).mock.calls.length
-    fireEvent.click(send())
+    fireEvent.click(send)
     await waitFor(() =>
       expect(vi.mocked(api.startAIPaperChat).mock.calls.length).toBeGreaterThan(before),
     )

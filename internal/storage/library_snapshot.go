@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/Zijinn/ReFlow/internal/domain"
 )
 
 const LibrarySnapshotFormat = "reflow-library-snapshot"
@@ -20,6 +22,7 @@ var librarySnapshotTables = []string{
 	"entry_annotations", "tags", "feed_tags", "entry_tags", "rules", "saved_filters", "preferences",
 	"research_papers", "research_tags", "research_paper_tags",
 	"task_threads", "task_layers", "task_items", "task_assignments", "task_steps", "quick_tasks",
+	"research_records",
 }
 
 // ExportLibrarySnapshot intentionally excludes device tokens, background jobs,
@@ -39,6 +42,9 @@ func ExportLibrarySnapshot(ctx context.Context, db *sql.DB) (BackupDocument, err
 		return BackupDocument{}, fmt.Errorf("read schema version: %w", err)
 	}
 	for _, name := range librarySnapshotTables {
+		if name == "research_records" && document.SchemaVersion < 28 {
+			continue
+		}
 		table, err := exportTable(ctx, tx, name)
 		if err != nil {
 			return BackupDocument{}, err
@@ -72,6 +78,7 @@ func RestoreLibrarySnapshot(ctx context.Context, db *sql.DB, document BackupDocu
 	if document.Format != LibrarySnapshotFormat || document.Version != 1 {
 		return errors.New("unsupported ReFlow library snapshot format")
 	}
+	document = UpgradePortableDocument(document)
 	var currentSchema int
 	if err := db.QueryRowContext(ctx, "SELECT COALESCE(MAX(version), 0) FROM schema_migrations").Scan(&currentSchema); err != nil {
 		return fmt.Errorf("read current schema version: %w", err)
@@ -168,9 +175,14 @@ func RestoreLibrarySnapshot(ctx context.Context, db *sql.DB, document BackupDocu
 		UPDATE ai_usage SET entry_id = NULL
 		WHERE entry_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM entries e WHERE e.id = ai_usage.entry_id);
 		DELETE FROM sync_mappings WHERE local_kind = 'entry'
-			AND NOT EXISTS (SELECT 1 FROM entries e WHERE e.id = sync_mappings.local_id);
+			AND NOT EXISTS (
+                SELECT 1 FROM entries e JOIN active_subscriptions s ON s.feed_id = e.feed_id
+                JOIN sync_accounts a ON a.profile_id = s.profile_id
+                WHERE a.id = sync_mappings.account_id AND e.id = sync_mappings.local_id);
 		DELETE FROM sync_mappings WHERE local_kind = 'feed'
-			AND NOT EXISTS (SELECT 1 FROM feeds f WHERE f.id = sync_mappings.local_id);
+			AND NOT EXISTS (
+                SELECT 1 FROM active_subscriptions s JOIN sync_accounts a ON a.profile_id = s.profile_id
+                WHERE a.id = sync_mappings.account_id AND s.feed_id = sync_mappings.local_id);
 		DELETE FROM zotero_exports
 		WHERE NOT EXISTS (SELECT 1 FROM entries e WHERE e.id = zotero_exports.entry_id);
 	`); err != nil {
@@ -284,18 +296,49 @@ func sanitizeFeedsForFingerprint(table BackupTable) *BackupTable {
 	return &BackupTable{Name: table.Name, Columns: table.Columns, Rows: rows}
 }
 
-// LibrarySnapshotIsEmpty reports whether the local library holds nothing a
-// first-ever sync would miss. The task tables count: a reader with only a
-// 长任务 board and no subscriptions still has work here, and treating that as
-// empty would let the remote snapshot replace it without asking.
+// Every exported library table holds user content, except for the research
+// palette installed by migration 18. Removing or editing those labels counts too.
 func LibrarySnapshotIsEmpty(document BackupDocument) bool {
 	for _, table := range document.Tables {
-		switch table.Name {
-		case "feeds", "subscriptions", "entries", "research_papers", "task_threads", "task_items", "quick_tasks":
-			if len(table.Rows) > 0 {
+		if table.Name == "research_tags" {
+			if !initialResearchPalette(table) {
 				return false
 			}
+		} else if len(table.Rows) != 0 {
+			return false
 		}
+	}
+	return true
+}
+
+func initialResearchPalette(table BackupTable) bool {
+	type label struct {
+		name, color string
+		position    int64
+	}
+	defaults := map[label]bool{{"High", "red", 0}: true, {"Medium", "amber", 1}: true, {"Low", "green", 2}: true}
+	if len(table.Rows) != len(defaults) {
+		return false
+	}
+	columns := map[string]int{}
+	for i, name := range table.Columns {
+		columns[name] = i
+	}
+	for _, name := range []string{"profile_id", "name", "color", "position", "color_enabled", "created_at", "updated_at"} {
+		if _, ok := columns[name]; !ok {
+			return false
+		}
+	}
+	for _, row := range table.Rows {
+		if len(row) != len(table.Columns) || row[columns["profile_id"]].Text != domain.DefaultProfileID ||
+			row[columns["color_enabled"]].Integer != 1 || row[columns["created_at"]] != row[columns["updated_at"]] {
+			return false
+		}
+		key := label{row[columns["name"]].Text, row[columns["color"]].Text, row[columns["position"]].Integer}
+		if !defaults[key] {
+			return false
+		}
+		delete(defaults, key)
 	}
 	return true
 }

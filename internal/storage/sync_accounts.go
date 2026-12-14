@@ -276,10 +276,17 @@ func UpsertSyncMapping(ctx context.Context, db *sql.DB, accountID, localKind, lo
 	return nil
 }
 
+func SubscriptionArchived(ctx context.Context, db *sql.DB, profileID, canonicalURL string) (bool, error) {
+	var archived bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM subscriptions s JOIN feeds f ON f.id=s.feed_id
+    WHERE s.profile_id=? AND f.canonical_url=? AND s.is_archived=1)`, profileID, canonicalURL).Scan(&archived)
+	return archived, err
+}
+
 func FindFeedByCanonicalURL(ctx context.Context, db *sql.DB, profileID, canonicalURL string) (domain.Feed, error) {
 	feed, err := scanFeed(db.QueryRowContext(ctx, `
 		SELECT `+qualifiedFeedColumns("f")+` FROM feeds f
-		JOIN subscriptions s ON s.feed_id = f.id
+		JOIN active_subscriptions s ON s.feed_id = f.id
 		WHERE s.profile_id = ? AND f.canonical_url = ?`, profileID, canonicalURL))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Feed{}, ErrNotFound
@@ -292,7 +299,7 @@ func FindEntryForSync(ctx context.Context, db *sql.DB, accountID, remoteID, feed
 	err := db.QueryRowContext(ctx, `
 		SELECT m.local_id FROM sync_mappings m
 		JOIN entries e ON e.id = m.local_id
-		JOIN subscriptions s ON s.feed_id = e.feed_id
+		JOIN active_subscriptions s ON s.feed_id = e.feed_id
 		JOIN sync_accounts a ON a.profile_id = s.profile_id AND a.id = m.account_id
 		WHERE m.account_id = ? AND m.local_kind = 'entry' AND m.remote_id = ?`,
 		accountID, remoteID).Scan(&mappedID)
@@ -313,7 +320,7 @@ func FindEntryForSync(ctx context.Context, db *sql.DB, accountID, remoteID, feed
 	if canonicalURL != "" {
 		var entryID string
 		err := db.QueryRowContext(ctx, `SELECT e.id FROM entries e
-			JOIN subscriptions s ON s.feed_id = e.feed_id
+			JOIN active_subscriptions s ON s.feed_id = e.feed_id
 			JOIN sync_accounts a ON a.profile_id = s.profile_id
 			WHERE a.id = ? AND e.canonical_url = ? ORDER BY e.published_at DESC LIMIT 1`,
 			accountID, canonicalURL).Scan(&entryID)
@@ -329,7 +336,9 @@ func FindEntryForSync(ctx context.Context, db *sql.DB, accountID, remoteID, feed
 		err := db.QueryRowContext(ctx, `SELECT e.id FROM entries e
 			JOIN sync_mappings m ON m.account_id = ? AND m.local_kind = 'feed'
 				AND m.local_id = e.feed_id AND m.remote_id = ?
-			WHERE e.guid = ? LIMIT 1`, accountID, feedRemoteID, guid).Scan(&entryID)
+            JOIN sync_accounts a ON a.id = m.account_id
+            JOIN active_subscriptions s ON s.feed_id = e.feed_id AND s.profile_id = a.profile_id
+            WHERE e.guid = ? LIMIT 1`, accountID, feedRemoteID, guid).Scan(&entryID)
 		if err == nil {
 			return entryID, nil
 		}
@@ -345,6 +354,8 @@ func ListSyncStateChanges(ctx context.Context, db *sql.DB, accountID string, sin
 		SELECT es.entry_id, m.remote_id, es.is_read, es.is_starred, es.updated_at
 		FROM entry_states es
 		JOIN sync_accounts a ON a.profile_id = es.profile_id AND a.id = ?
+        JOIN entries e ON e.id = es.entry_id
+        JOIN active_subscriptions s ON s.feed_id = e.feed_id AND s.profile_id = es.profile_id
 		JOIN sync_mappings m ON m.account_id = a.id AND m.local_kind = 'entry' AND m.local_id = es.entry_id
 		WHERE es.updated_at > ? ORDER BY es.updated_at, es.entry_id`, accountID, formatTime(since))
 	if err != nil {

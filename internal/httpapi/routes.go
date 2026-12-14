@@ -59,6 +59,13 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/jobs/{jobID}/cancel", s.cancelJob)
 	mux.HandleFunc("GET /api/v1/events", s.streamEvents)
 	mux.HandleFunc("GET /api/v1/backup", s.exportBackup)
+	mux.HandleFunc("GET /api/v1/research/records", s.researchRecords)
+	mux.HandleFunc("POST /api/v1/research/records", s.researchRecords)
+	mux.HandleFunc("DELETE /api/v1/research/records/{id}", s.researchRecords)
+	mux.HandleFunc("GET /api/v1/research/trash", s.researchTrash)
+	mux.HandleFunc("POST /api/v1/research/trash/{id}/restore", s.researchTrash)
+	mux.HandleFunc("DELETE /api/v1/research/trash/{id}", s.researchTrash)
+	mux.HandleFunc("GET /api/v1/sync/accounts/{accountID}/differences", s.syncDifferences)
 	mux.HandleFunc("POST /api/v1/restore", s.restoreBackup)
 	mux.HandleFunc("POST /api/v1/devices/pairing-code", s.createPairingCode)
 	mux.HandleFunc("POST /api/v1/devices/pair", s.pairDevice)
@@ -191,7 +198,7 @@ func (s *Server) discoverFeeds(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getFeed(w http.ResponseWriter, r *http.Request) {
-	item, err := storage.GetFeed(r.Context(), s.db, r.PathValue("feedID"))
+	item, err := storage.GetSubscribedFeed(r.Context(), s.db, domain.DefaultProfileID, r.PathValue("feedID"))
 	if err != nil {
 		s.storageError(w, r, err)
 		return
@@ -284,7 +291,7 @@ func (s *Server) deleteFeed(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) refreshFeed(w http.ResponseWriter, r *http.Request) {
-	if _, err := storage.GetFeed(r.Context(), s.db, r.PathValue("feedID")); err != nil {
+	if _, err := storage.GetSubscribedFeed(r.Context(), s.db, domain.DefaultProfileID, r.PathValue("feedID")); err != nil {
 		s.storageError(w, r, err)
 		return
 	}
@@ -410,13 +417,13 @@ func (s *Server) getEntry(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) updateEntryState(w http.ResponseWriter, r *http.Request) {
 	var request struct {
-		MutationID  string     `json:"mutation_id"`
-		LibraryEpoch string    `json:"library_epoch"`
-		DeviceID    *string    `json:"device_id"`
-		IsRead      *bool      `json:"is_read"`
-		IsStarred   *bool      `json:"is_starred"`
-		IsReadLater *bool      `json:"is_read_later"`
-		DeviceTime  *time.Time `json:"device_time"`
+		MutationID   string     `json:"mutation_id"`
+		LibraryEpoch string     `json:"library_epoch"`
+		DeviceID     *string    `json:"device_id"`
+		IsRead       *bool      `json:"is_read"`
+		IsStarred    *bool      `json:"is_starred"`
+		IsReadLater  *bool      `json:"is_read_later"`
+		DeviceTime   *time.Time `json:"device_time"`
 	}
 	if err := decodeJSON(w, r, &request); err != nil {
 		writeJSONDecodeError(w, r, err, "invalid_request", "Invalid request")
@@ -672,49 +679,9 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) exportBackup(w http.ResponseWriter, r *http.Request) {
-	document, err := storage.ExportBackup(r.Context(), s.db)
-	if err != nil {
-		s.internalError(w, r, err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="reflow-backup.json"`)
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(document)
-}
-
-func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request) {
-	var document storage.BackupDocument
-	if err := decodeJSONLimit(w, r, &document, maxBackupBodyBytes, false); err != nil {
-		writeJSONDecodeError(w, r, err, "invalid_backup", "Invalid backup")
-		return
-	}
-	// Quiesce the job manager so in-flight refreshes and AI tasks do not write
-	// into tables being replaced.
-	maintenanceCtx, cancelMaintenance := context.WithTimeout(r.Context(), 30*time.Second)
-	err := s.jobs.EnterMaintenance(maintenanceCtx, "")
-	cancelMaintenance()
-	if err != nil {
-		writeProblem(w, r, http.StatusServiceUnavailable, "restore_busy", "Backup restore could not start", "Background work did not stop before the restore deadline.")
-		return
-	}
-	defer s.jobs.ExitMaintenance()
-	document = s.feeds.SanitizeSnapshot(document)
-	if err := storage.RestoreBackup(r.Context(), s.db, document); err != nil {
-		s.logger.ErrorContext(r.Context(), "backup restore failed", "error", err)
-		writeProblem(w, r, http.StatusUnprocessableEntity, "restore_failed", "Backup could not be restored",
-			"The backup could not be restored. Check that it is a ReFlow backup for this schema version.")
-		return
-	}
-	s.events.Publish("library.restored", map[string]any{"created_at": document.CreatedAt})
-	writeJSON(w, http.StatusOK, map[string]string{"status": "restored"})
-}
-
 const (
-	maxJSONBodyBytes   = 1 << 20
-	maxOPMLBodyBytes   = 16 << 20
-	maxBackupBodyBytes = 256 << 20
+	maxJSONBodyBytes = 1 << 20
+	maxOPMLBodyBytes = 16 << 20
 )
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, target any) error {

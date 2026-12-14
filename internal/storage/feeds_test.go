@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -10,7 +11,7 @@ import (
 	"github.com/Zijinn/ReFlow/internal/domain"
 )
 
-func TestDeleteSubscriptionClearsSearchIndex(t *testing.T) {
+func TestUnsubscribePreservesReadingHistory(t *testing.T) {
 	ctx := context.Background()
 	db, err := Open(ctx, filepath.Join(t.TempDir(), "reflow.db"))
 	if err != nil {
@@ -34,15 +35,84 @@ func TestDeleteSubscriptionClearsSearchIndex(t *testing.T) {
 		t.Fatalf("list entries: %+v, %v", page, err)
 	}
 	entryID := page.Items[0].ID
+	starred := true
+	if _, err := UpdateEntryState(ctx, db, domain.DefaultProfileID, entryID, domain.EntryStatePatch{MutationID: "save", IsStarred: &starred}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CreateEntryAnnotation(ctx, db, domain.DefaultProfileID, entryID, domain.EntryAnnotation{Style: "highlight", Quote: "searchable", Note: "keep this note"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := DeleteSubscription(ctx, db, domain.DefaultProfileID, created.ID); err != nil {
 		t.Fatal(err)
 	}
-	var indexed int
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM entries_fts WHERE entry_id = ?", entryID).Scan(&indexed); err != nil {
+	if list, err := ListSubscriptions(ctx, db, domain.DefaultProfileID); err != nil || len(list) != 0 {
+		t.Fatalf("active subscriptions: %v %v", list, err)
+	}
+	if _, err := db.Exec("UPDATE feeds SET next_check_at=NULL"); err != nil {
 		t.Fatal(err)
 	}
-	if indexed != 0 {
-		t.Fatalf("unsubscribing left %d stale FTS rows", indexed)
+	if due, err := ListDueFeeds(ctx, db, 10); err != nil || len(due) != 0 {
+		t.Fatalf("archived feed scheduled: %v %v", due, err)
+	}
+	page, err = ListEntries(ctx, db, domain.EntryFilter{ProfileID: domain.DefaultProfileID, Query: "searchable", State: "starred"})
+	if err != nil || len(page.Items) != 1 || page.Items[0].ID != entryID {
+		t.Fatalf("saved article missing: %+v %v", page, err)
+	}
+	article, err := GetEntry(ctx, db, domain.DefaultProfileID, entryID)
+	if err != nil || article.SanitizedHTML != "<p>searchable body</p>" {
+		t.Fatalf("article unavailable: %+v %v", article, err)
+	}
+	notes, err := ListEntryAnnotations(ctx, db, domain.DefaultProfileID, entryID)
+	if err != nil || len(notes) != 1 || notes[0].Note != "keep this note" {
+		t.Fatalf("notes: %+v %v", notes, err)
+	}
+	if _, err := SaveFeedSubscription(ctx, db, "https://example.com/feed", "https://example.com/feed", domain.ParsedFeed{Title: "Remote", Format: "rss"}, nil, nil, SubscriptionInput{ProfileID: domain.DefaultProfileID, PreserveArchive: true}); !errors.Is(err, ErrSubscriptionArchived) {
+		t.Fatalf("sync revived an archived feed: %v", err)
+	}
+	if _, err := SaveNewFeed(ctx, db, domain.DefaultProfileID, "https://example.com/feed", "https://example.com/feed", domain.ParsedFeed{Title: "Resubscribed", Format: "rss"}, nil, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := ListSubscriptions(ctx, db, domain.DefaultProfileID); err != nil || len(list) != 1 || list[0].FeedID != created.ID {
+		t.Fatalf("reactivation: %+v %v", list, err)
+	}
+
+}
+
+func TestArchivedProfileCannotAcquireNewSharedFeedEntries(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "shared.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	const url = "https://example.com/shared"
+	initial := domain.ParsedFeed{Title: "Shared", Format: "rss", Entries: []domain.ParsedEntry{{Title: "Visible before unsubscribe", ContentHash: "old", PublishedAt: time.Now().UTC()}}}
+	feed, err := SaveNewFeed(ctx, db, domain.DefaultProfileID, url, url, initial, nil, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO profiles(id,display_name) VALUES('other','Other');INSERT INTO subscriptions(id,profile_id,feed_id) VALUES('second','other',?)`, feed.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CreateRule(ctx, db, domain.DefaultProfileID, "Save papers", true, 0, []byte(`{}`), []byte(`{"star":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteSubscription(ctx, db, domain.DefaultProfileID, feed.ID); err != nil {
+		t.Fatal(err)
+	}
+	update := domain.ParsedFeed{Title: "Shared", Format: "rss", Entries: []domain.ParsedEntry{{Title: "New paper", ContentHash: "new", PublishedAt: time.Now().UTC()}}}
+	ids, err := SaveFeedRefresh(ctx, db, domain.DefaultProfileID, feed.ID, update, nil, nil)
+	if err != nil || len(ids) != 1 {
+		t.Fatalf("refresh: %v %v", ids, err)
+	}
+	if err := ApplyRulesToFeed(ctx, db, domain.DefaultProfileID, feed.ID, ids); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := GetEntry(ctx, db, domain.DefaultProfileID, ids[0]); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unsubscribed profile received new content: %v", err)
+	}
+	if _, err := GetEntry(ctx, db, "other", ids[0]); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -92,6 +162,35 @@ func TestDeleteSubscriptionClearsSyncMappings(t *testing.T) {
 	if mappings != 0 {
 		t.Fatalf("unsubscribing left %d stale sync mappings", mappings)
 	}
+	// A second machine may have active remote mappings when it pulls the archive.
+	archived, err := ExportLibrarySnapshot(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restoreMappings := func() {
+		t.Helper()
+		if err := UpsertSyncMapping(ctx, db, account.ID, "feed", created.ID, "remote-feed"); err != nil {
+			t.Fatal(err)
+		}
+		if err := UpsertSyncMapping(ctx, db, account.ID, "entry", page.Items[0].ID, "remote-entry"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	restoreMappings()
+	if err := RestoreLibrarySnapshot(ctx, db, archived); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sync_mappings WHERE account_id=?", account.ID).Scan(&mappings); err != nil || mappings != 0 {
+		t.Fatalf("archive retained external mappings: %d %v", mappings, err)
+	}
+	restoreMappings()
+	if changes, err := ListSyncStateChanges(ctx, db, account.ID, time.Time{}); err != nil || len(changes) != 0 {
+		t.Fatalf("archived outbound states: %+v %v", changes, err)
+	}
+	if _, err := FindEntryForSync(ctx, db, account.ID, "remote-entry", "remote-feed", guid, ""); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("archived GUID resolved: %v", err)
+	}
+
 }
 
 func TestFeedEntryDedupSearchAndMutationIdempotency(t *testing.T) {

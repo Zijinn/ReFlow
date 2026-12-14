@@ -54,7 +54,7 @@ describe("library SSE cache contract", () => {
     expect(state).toHaveBeenLastCalledWith("reconnecting")
     source.emit("open")
     source.emit("library.restored")
-    expect(boundary).toHaveBeenCalledTimes(2)
+    expect(boundary.mock.calls).toEqual([["reconnect"], ["restore"]])
     source.emit("research.updated")
     cleanup()
     await vi.advanceTimersByTimeAsync(500)
@@ -62,6 +62,19 @@ describe("library SSE cache contract", () => {
     expect(boundary).toHaveBeenCalledTimes(2)
     expect(invalidate).not.toHaveBeenCalled()
     expect(source.close).toHaveBeenCalledOnce()
+  })
+
+  it("retains previously opened articles on same-library reconnect and fences late writes", async () => {
+    await offline.reconcileLibraryEpoch("same")
+    await offline.writeCache("entry:a", { title: "A" })
+    await offline.writeCache("entry:b", { title: "B" })
+    const generation = offline.getGeneration()
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ database_ready: true, library_epoch: "same" })))
+    const refreshed = events.refreshLibraryBoundary(new QueryClient(), "reconnect")
+    await offline.writeCache("entry:b", { title: "Late" }, generation)
+    expect(await refreshed).toBe("same")
+    expect(await offline.readCache("entry:a")).toEqual({ title: "A" })
+    expect(await offline.readCache("entry:b")).toEqual({ title: "B" })
   })
 
   it("fences late cache returns and resets every domain on restore, while retaining old edits", async () => {

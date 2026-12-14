@@ -1,3 +1,4 @@
+import { onTestFinished } from "vitest"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
@@ -199,7 +200,17 @@ describe("desktop file uploads", () => {
     )
   })
 
-  it("sends a backup as text instead of a File body", async () => {
+  it("uploads the original backup file in an ordinary browser", async () => {
+    const file = new File(["{}"], "backup.json")
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }))
+    await restoreBackup(file)
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/restore", expect.objectContaining({ body: file }))
+  })
+
+  it("sends a backup as text through the desktop webview bridge", async () => {
+    const host = window as Window & { _wails?: { environment: { OS: string } } }
+    host._wails = { environment: { OS: "windows" } }
+    onTestFinished(() => { delete host._wails })
     const source = JSON.stringify({ format: "reflow-backup" })
     const readText = vi.fn().mockResolvedValue(source)
     const file = { text: readText } as unknown as File

@@ -13,6 +13,8 @@ import "./components/workbench/phase8-shell-actions.css"
 import "./components/workbench/phase9-ai-context.css"
 import "./components/workbench/phase10-digest.css"
 import "./apple-glass.css"
+import "./workspace-glass.css"
+import "./workspace-layout.css"
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { StrictMode } from "react"

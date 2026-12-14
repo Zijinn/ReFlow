@@ -1,5 +1,5 @@
-import { getLibraryEpoch } from "../api/library"
-import type { EntryPage, EntryState } from "../api/types"
+import { getLibraryEpoch, LibraryAccessDeniedError } from "../api/library"
+import type { EntryDetail, EntryPage, EntryState } from "../api/types"
 
 const databaseName = "reflow-offline-v1"
 const cacheStore = "cache"
@@ -56,7 +56,13 @@ export async function confirmLibraryEpoch(): Promise<string> {
   const expectedGeneration = generation
   const storedEpoch = await getKnownLibraryEpoch()
   if (expectedGeneration !== generation) throw new Error("Library changed during status request")
-  const epoch = await getLibraryEpoch()
+  let epoch: string
+  try {
+    epoch = await getLibraryEpoch()
+  } catch (error) {
+    if (error instanceof LibraryAccessDeniedError && expectedGeneration === generation) await forgetOfflineReaderAccess()
+    throw error
+  }
   if (expectedGeneration !== generation) throw new Error("Library changed during status request")
   await reconcileLibraryEpoch(epoch, storedEpoch)
   return epoch
@@ -138,6 +144,74 @@ export async function readCache<T>(key: string): Promise<T | undefined> {
     record.libraryEpoch !== metadata.epoch || metadata.epoch !== knownEpoch ||
     Date.now() - record.updatedAt > maxCacheAge) return undefined
   return record.value
+}
+
+// Cold offline reads verify persisted metadata in the same transaction as the
+// cached content. They never bind an epoch for writes or replay the outbox.
+export interface OfflineArticle {
+  key: string
+  epoch: string
+  title: string
+  feedTitle: string
+  updatedAt: number
+}
+
+export async function listOfflineArticles(): Promise<OfflineArticle[]> {
+  const database = await openDatabase()
+  if (!database) return []
+  const startGeneration = generation
+  const tx = database.transaction([metadataStore, cacheStore])
+  const metadata = await requestPromise<LibraryMetadata | undefined>(tx.objectStore(metadataStore).get("library"))
+  if (!metadata?.epoch) return []
+  const articles = new Map<string, OfflineArticle>()
+  const cursor = tx.objectStore(cacheStore).openCursor(IDBKeyRange.bound("entry:", "entry;", false, true))
+  await new Promise<void>((resolve, reject) => {
+    cursor.onerror = () => reject(cursor.error ?? new Error("Could not list cached articles"))
+    cursor.onsuccess = () => {
+      const current = cursor.result
+      if (!current) { resolve(); return }
+      const record = current.value as CacheRecord<EntryDetail>
+      const entry = record.value
+      if (record.libraryEpoch === metadata.epoch && Date.now() - record.updatedAt <= maxCacheAge &&
+          record.updatedAt >= (articles.get(entry.id)?.updatedAt ?? 0)) {
+        articles.set(entry.id, { key: record.key, epoch: record.libraryEpoch, title: entry.title,
+          feedTitle: entry.feed_title, updatedAt: record.updatedAt })
+      }
+      current.continue()
+    }
+  })
+  return startGeneration === generation ? [...articles.values()].sort((a,b) => b.updatedAt - a.updatedAt) : []
+}
+
+export async function readOfflineArticle(article: OfflineArticle): Promise<EntryDetail | undefined> {
+  const database = await openDatabase()
+  if (!database) return undefined
+  const startGeneration = generation
+  const tx = database.transaction([metadataStore, cacheStore])
+  const [metadata, record] = await Promise.all([
+    requestPromise<LibraryMetadata | undefined>(tx.objectStore(metadataStore).get("library")),
+    requestPromise<CacheRecord<EntryDetail> | undefined>(tx.objectStore(cacheStore).get(article.key)),
+  ])
+  if (startGeneration !== generation || metadata?.epoch !== article.epoch || record?.libraryEpoch !== article.epoch ||
+      Date.now() - record.updatedAt > maxCacheAge) return undefined
+  return record.value
+}
+
+// Keep pending edits for a subsequent authorized session. Clear the persistent
+// epoch as well, so another tab cannot re-populate this cache with a late reply.
+export async function forgetOfflineReaderAccess(): Promise<void> {
+  generation++
+  knownEpoch = null
+  epochInitialized = true
+  const database = await openDatabase()
+  if (database) {
+    const tx = database.transaction([metadataStore, cacheStore], "readwrite")
+    const done = transactionComplete(tx)
+    tx.objectStore(metadataStore).delete("library")
+    tx.objectStore(cacheStore).clear()
+    await done
+  }
+  notifyOfflineChanges()
 }
 
 export async function quarantineStateMutation(record: StateMutationRecord): Promise<void> {
@@ -284,10 +358,16 @@ export async function discardQuarantinedMutations(mutationIDs: string[]): Promis
   notifyOfflineChanges()
 }
 
-export async function invalidateOfflineCache(): Promise<void> {
-  generation++
-  const database = await openDatabase()
-  if (database) await transactionPromise(database, cacheStore, "readwrite", (store) => store.clear())
+export type LibraryRefreshReason = "reconnect" | "restore"
+
+export async function beginLibraryRefresh(reason: LibraryRefreshReason): Promise<void> {
+  if (reason === "reconnect") {
+    // Fence in-flight responses; reconcileLibraryEpoch clears persisted articles
+    // only if the server confirms that a different library is now active.
+    generation++
+    return
+  }
+  await forgetOfflineReaderAccess()
   if (typeof caches !== "undefined") await caches.delete("reflow-entry-api")
 }
 // Pairing is a deliberate account/device switch, unlike a library restore.
@@ -392,12 +472,6 @@ function openDatabase(): Promise<IDBDatabase | null> {
     return database
   }).catch((error: unknown) => { databasePromise = undefined; throw error })
   return databasePromise
-}
-function transactionPromise(database: IDBDatabase, storeName: string, mode: IDBTransactionMode, operation: (store: IDBObjectStore) => IDBRequest) {
-  const transaction = database.transaction(storeName, mode)
-  const done = transactionComplete(transaction)
-  operation(transaction.objectStore(storeName))
-  return done
 }
 function transactionComplete(transaction: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {

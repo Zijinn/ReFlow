@@ -29,6 +29,13 @@ func libraryEpoch(ctx context.Context, db interface {
 // advanceLibraryEpoch is called within the same transaction as a successful
 // restore. A rollback leaves both the content and its epoch unchanged.
 func advanceLibraryEpoch(ctx context.Context, tx *sql.Tx) error {
+	if exists, err := tableExists(ctx, tx, "research_trash"); err != nil {
+		return err
+	} else if exists {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM research_trash"); err != nil {
+			return err
+		}
+	}
 	result, err := tx.ExecContext(ctx, "UPDATE library_runtime SET epoch = lower(hex(randomblob(16))) WHERE id = 1")
 	if err != nil {
 		return fmt.Errorf("advance library epoch: %w", err)

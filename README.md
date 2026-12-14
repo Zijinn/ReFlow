@@ -102,6 +102,8 @@ Portable backups contain library content, research data, and tasks, but delibera
 
 ReFlow binds to loopback by default. LAN access must be enabled explicitly and uses one-time device pairing, hashed bearer tokens, and scoped origins. Non-loopback LAN listeners require TLS; when a trusted reverse proxy terminates TLS, set `REFLOW_ALLOW_INSECURE_LAN=true` explicitly. Reverse proxies must be listed by exact IP or CIDR in `REFLOW_TRUSTED_PROXIES`; only the immediate peer is classified, forwarded-address headers are ignored for authorization, and protected APIs still require a paired device token. Feed, synchronization, WebDAV, and AI HTTP endpoints share redirect validation, response limits, and SSRF protections; remote synchronization and AI endpoints require HTTPS unless private-network access is enabled, and private network access requires an account-level opt-in.
 
+Portable JSON export and restore share a 500 MiB limit. This version accepts v2.5.0 and v2.5.1 backups and cloud snapshots. Reopening the web app offline offers read-only access to article bodies cached on this device within the last seven days.
+
 ## License
 
 ReFlow is licensed under GPL-3.0-only. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The backend design builds on MrRSS; Folo is used as an information-architecture and interaction reference, and Fluent Reader informs synchronization and shortcut behavior.

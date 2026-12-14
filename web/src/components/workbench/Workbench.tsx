@@ -1,5 +1,6 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Sparkle } from "@phosphor-icons/react"
+import type { PanelPage } from "./ResearchPanel"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import {
@@ -71,6 +72,10 @@ function aiContextKey(tab: WorkbenchTab): string {
 }
 
 export interface WorkbenchProps {
+  onPanel?: (page: PanelPage, paperID?: string) => void
+  initialPaperID?: string
+  initialMessage?: string
+  onJumpConsumed?: () => void
   /** The shell owns the AI toggle so one button drives reader and workbench. */
   aiOpen?: boolean
   aiProfiles?: AIProfile[]
@@ -100,9 +105,7 @@ export function Workbench(props: WorkbenchProps) {
   )
   const aiReady = (props.aiProfiles ?? []).some((profile) => profile.enabled)
   const now = new Date()
-  const todayLabel = `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, "0")}.${String(
-    now.getDate(),
-  ).padStart(2, "0")}`
+  const todayLabel = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join(".")
   // 模块选择存在 reader store 里（和 appView、栏宽同一条 persist 通道）：
   // 这是"用户上次在看哪一块"，重开应用该回到同一块，而不是每次都回科研。
   const workbenchModule = useReaderStore((state) => state.workbenchModule)
@@ -111,14 +114,16 @@ export function Workbench(props: WorkbenchProps) {
   const setTaskFocus = useReaderStore((state) => state.setTaskFocus)
   const taskFocus = useReaderStore((state) => state.taskFocus)
   const clearTaskFocus = useReaderStore((state) => state.clearTaskFocus)
-  const [focusPaperID, setFocusPaperID] = useState<string | null>(null)
+  const [focusPaperID, setFocusPaperID] = useState<string | null>(props.initialPaperID ?? null)
   const [confirm, setConfirm] = useState<{ message: string; action: () => void } | null>(null)
   const [batchPending, setBatchPending] = useState(false)
   const [citationProgress, setCitationProgress] = useState<{ done: number; total: number } | null>(
     null,
   )
   const shellRef = useRef<HTMLDivElement>(null)
-  const [openRowID, setOpenRowID] = useState<string | null>(null)
+  const [openRowID, setOpenRowID] = useState<string | null>(props.initialPaperID ?? null)
+  const { onJumpConsumed } = props
+  useEffect(() => { onJumpConsumed?.() }, [onJumpConsumed])
   const [pendingNextActionPaperIDs, setPendingNextActionPaperIDs] = useState<Set<string>>(
     () => new Set(),
   )
@@ -210,9 +215,7 @@ export function Workbench(props: WorkbenchProps) {
   const aiContextLabel = focusedPaper
     ? `${t("aiContextFocusedPaper")} · ${truncateTitle(focusedPaper.title)}`
     : `${t(workbenchModule === "calendar" ? "aiContextCalendar" : aiContextKey(tab))} · ${tabPapers.length}`
-  // The digest's per-section action bubble jumps to the paper's own view.
-  // Submitted papers additionally get the existing calendar-style focus, so
-  // the bubble does exactly what the calendar event click already does.
+  // Calendar, digest and overview drill-downs all open the identified paper in its own table.
   const openPaperFromDigest = useCallback(
     (paperID: string) => {
       const found = [...research, ...submitted, ...published].find(
@@ -220,8 +223,9 @@ export function Workbench(props: WorkbenchProps) {
       )
       if (!found) return
       setWorkbenchModule("research")
-      if (found.kind === "submitted") setFocusPaperID(paperID)
+      setFocusPaperID(paperID)
       selectTab(found.kind)
+      setOpenRowID(paperID)
     },
     [published, research, selectTab, setWorkbenchModule, submitted],
   )
@@ -262,13 +266,18 @@ export function Workbench(props: WorkbenchProps) {
   )
   // Only quick tasks created from a next action drive the "已加入任务" state;
   // a long-task link is a different relationship and must not block this button.
-  const linkedPaperIDs = useMemo(() => {
-    const ids = new Set<string>()
+  const papers = useMemo(() => [...research, ...submitted, ...published], [research, submitted, published])
+  const linkedTasks = useMemo(() => {
+    const actions = new Map(papers.map((paper) => [paper.id, paper.next_action.trim()]))
+    const matches = new Map<string, string>()
     for (const task of quickTasks) {
-      if (task.paper_id && !task.completed) ids.add(task.paper_id)
+      if (task.paper_id && !task.completed && task.title.trim() === actions.get(task.paper_id)) {
+        matches.set(task.paper_id, task.id)
+      }
     }
-    return ids
-  }, [quickTasks])
+    return matches
+  }, [papers, quickTasks])
+  const linkedPaperIDs = useMemo(() => new Set(linkedTasks.keys()), [linkedTasks])
 
   const invalidate = (kind: ResearchKind) =>
     queryClient.invalidateQueries({ queryKey: ["research", kind] })
@@ -472,6 +481,8 @@ export function Workbench(props: WorkbenchProps) {
     citationMutation.mutate(id)
   }
   const addNextActionTask = (paper: ResearchPaper) => {
+    const existing = linkedTasks.get(paper.id)
+    if (existing) return openTaskFromCalendar("quick", existing)
     if (!requireOnline() || !paper.next_action.trim()) return
     if (pendingNextActionPaperIDs.has(paper.id)) return
     setPendingNextActionPaperIDs((current) => new Set(current).add(paper.id))
@@ -558,6 +569,8 @@ export function Workbench(props: WorkbenchProps) {
     published: t("publications"),
   }
 
+  const runOverviewDigest = () => aiReady ? digestRunRef.current?.() : props.onConfigureAI?.()
+
   const isTasks = workbenchModule === "tasks"
   const isCalendar = workbenchModule === "calendar"
   const isResearch = workbenchModule === "research"
@@ -614,50 +627,67 @@ export function Workbench(props: WorkbenchProps) {
             <h1>{heading}</h1>
             <p>{subheading}</p>
           </div>
-          {/* 总览抬头只留日期与生成按钮；三组计数已经进了总览的指标卡。
-              其他科研页仍保留原来的三格状态栏。 */}
+          {isTasks && (
+            <button type="button" className="wb-date-link" onClick={() => setWorkbenchModule("calendar")}>
+              {t("calendar")} · {todayLabel}
+            </button>
+          )}
           {isResearch &&
             (tab === "dashboard" ? (
               <div className="wb-overview-actionbar">
-                <span className="wb-overview-date">{todayLabel}</span>
+                <button
+                  type="button"
+                  className="wb-overview-date wb-overview-link"
+                  aria-label={t("calendar") + " · " + todayLabel}
+                  onClick={() => setWorkbenchModule("calendar")}
+                >
+                  {todayLabel}
+                </button>
                 <button
                   type="button"
                   className="wb-btn wb-btn--primary"
-                  disabled={digestState.running}
-                  onClick={() =>
-                    aiReady ? digestRunRef.current?.() : props.onConfigureAI?.()
-                  }
+                  disabled={digestState.running || (!aiReady && !props.onConfigureAI) || isLoading || hasError}
+                  onClick={runOverviewDigest}
                 >
                   <Sparkle size={14} weight="fill" aria-hidden="true" />
                   {digestState.running
                     ? t("overviewGenerating")
-                    : digestState.hasText
-                      ? t("overviewRegenerate")
-                      : aiReady
-                        ? t("overviewGenerate")
-                        : t("configureAI")}
+                    : !aiReady
+                      ? t("configureAI")
+                      : digestState.hasText
+                        ? t("overviewRegenerate")
+                        : t("overviewGenerate")}
                 </button>
               </div>
             ) : (
-              <div className="wb-status-bar">
-                <div className="wb-status-item">
-                  <strong>{research.length}</strong>
-                  <span>{t("researchCount")}</span>
-                </div>
-                <div className="wb-status-item">
-                  <strong>{submitted.length}</strong>
-                  <span>{t("submittedCount")}</span>
-                </div>
-                <div className="wb-status-item">
-                  <strong>{published.length}</strong>
-                  <span>{t("publishedCount")}</span>
-                </div>
+              <div className="wb-status-bar" role="group" aria-label={t("moduleResearch")}>
+                {([
+                  ["research", research.length, t("researchCount")],
+                  ["submitted", submitted.length, t("submittedCount")],
+                  ["published", published.length, t("publishedCount")],
+                ] as const).map(([key, count, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className="wb-status-item"
+                    aria-current={tab === key ? "page" : undefined}
+                    onClick={() => selectTab(key)}
+                  >
+                    <strong>{count}</strong>
+                    <span>{label}</span>
+                  </button>
+                ))}
               </div>
             ))}
         </header>
+        {props.onPanel && <div className="rf-tools" role="group" aria-label={t("workbench")}>
+          {(["globalSearch", "dailyFocus", "researchArchive", "ideaBook", "weeklyReport", "localTrash"] as const).map(page =>
+            <button type="button" key={page} onClick={() => props.onPanel?.(page, openRowID ?? undefined)}>{t(page)}</button>)}
+        </div>}
         <section className="wb-content">
           {isTasks ? (
             <TaskManagement
+              onOpenPaper={openPaperFromDigest}
               offline={!online}
               focus={taskFocus}
               onFocusConsumed={clearTaskFocus}
@@ -701,6 +731,8 @@ export function Workbench(props: WorkbenchProps) {
                     }
                     selectTab(next)
                   }}
+                  onRunDigest={aiReady || props.onConfigureAI ? runOverviewDigest : undefined}
+                  digestRunning={digestState.running}
                   onOpenTasks={() => setWorkbenchModule("tasks")}
                   onOpenPreferences={props.onOpenPreferences}
                   onOpenReader={props.onOpenReader}
@@ -710,6 +742,8 @@ export function Workbench(props: WorkbenchProps) {
               )}
               {tab === "research" && (
                 <ResearchPage
+                  focusPaperID={focusPaperID}
+                  onFocusConsumed={clearFocus}
                   papers={research}
                   tags={tags}
                   offline={!online}
@@ -745,6 +779,8 @@ export function Workbench(props: WorkbenchProps) {
               )}
               {tab === "published" && (
                 <PublishedPage
+                  focusPaperID={focusPaperID}
+                  onFocusConsumed={clearFocus}
                   papers={published}
                   offline={!online}
                   creating={creating}
@@ -771,6 +807,7 @@ export function Workbench(props: WorkbenchProps) {
       {props.aiOpen && (
         <AIWorkbench
           paperIDs={aiPaperIDs}
+          initialMessage={props.initialMessage}
           contextTotal={focusedPaper ? aiPaperIDs.length : tabPapers.length}
           profiles={props.aiProfiles ?? []}
           width={props.aiPanelWidth ?? 380}

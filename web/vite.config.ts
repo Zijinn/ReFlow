@@ -72,7 +72,7 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           navigateFallback: "/index.html",
-          globPatterns: ["**/*.{js,css,html,png,woff2}"],
+          globPatterns: ["**/*.{js,css,html,png,webp,woff2}"],
           // Authenticated API responses are cached in IndexedDB with explicit
           // device-scoped lifecycle handling. Do not mirror them into a second,
           // URL-keyed CacheStorage bucket that survives re-pairing/revocation.

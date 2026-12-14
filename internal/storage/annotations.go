@@ -56,7 +56,7 @@ func CreateEntryAnnotation(ctx context.Context, db *sql.DB, profileID, entryID s
 	}
 	var entryExists int
 	if err := db.QueryRowContext(ctx, `
-		SELECT 1 FROM entries e JOIN subscriptions s ON s.feed_id = e.feed_id
+		SELECT 1 FROM entries e JOIN library_entry_memberships s ON s.entry_id = e.id
 		WHERE e.id = ? AND s.profile_id = ?`, entryID, profileID).Scan(&entryExists); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return domain.EntryAnnotation{}, ErrNotFound
@@ -71,11 +71,17 @@ func CreateEntryAnnotation(ctx context.Context, db *sql.DB, profileID, entryID s
 		return domain.EntryAnnotation{}, &AnnotationValidationError{Reason: fmt.Sprintf("annotation limit of %d per entry reached", maxAnnotationsPerEntry)}
 	}
 	now := time.Now().UTC()
-	annotation.ID = uuid.NewString()
+	// created_at can tie on coarser clocks. The list uses id as its stable
+	// secondary ordering, including after a portable restore.
+	id, err := uuid.NewV7()
+	if err != nil {
+		return domain.EntryAnnotation{}, err
+	}
+	annotation.ID = id.String()
 	annotation.EntryID = entryID
 	annotation.CreatedAt = now
 	annotation.UpdatedAt = now
-	_, err := db.ExecContext(ctx, `
+	_, err = db.ExecContext(ctx, `
 		INSERT INTO entry_annotations (id, profile_id, entry_id, style, quote, prefix, suffix, note, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		annotation.ID, profileID, entryID, annotation.Style, annotation.Quote,

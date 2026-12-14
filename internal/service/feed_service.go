@@ -18,73 +18,82 @@ import (
 )
 
 type AddFeedInput struct {
-	URL           string
-	FolderID      *string
-	TitleOverride *string
+	preserveArchive bool
+	URL             string
+	FolderID        *string
+	TitleOverride   *string
 }
 
 // SanitizeSnapshot re-runs the feed allow-list over HTML that arrived inside a
 // portable snapshot. Snapshots are user/remote input and are inserted without
 // going through the parser otherwise.
 func (s *FeedService) SanitizeSnapshot(document storage.BackupDocument) storage.BackupDocument {
-	for tableIndex := range document.Tables {
-		table := &document.Tables[tableIndex]
-		indexOf := make(map[string]int, len(table.Columns))
-		for index, column := range table.Columns {
-			indexOf[column] = index
-		}
-		if table.Name == "feeds" {
-			sanitizeSnapshotURLs(table.Rows, indexOf, "url", "canonical_url", "site_url", "icon_url")
-			continue
-		}
-		if table.Name == "entries" {
-			sanitizeSnapshotURLs(table.Rows, indexOf, "canonical_url", "lead_image_url", "audio_url", "video_url")
-			continue
-		}
-		if table.Name != "entry_contents" {
-			continue
-		}
-		sanitizeColumn := func(row []storage.BackupValue, htmlColumn, textColumn string) {
-			htmlIndex, ok := indexOf[htmlColumn]
-			if !ok || htmlIndex >= len(row) || row[htmlIndex].Kind != "text" {
-				return
+	for _, table := range document.Tables {
+		if sanitize := s.BackupRowSanitizer(table); sanitize != nil {
+			for _, row := range table.Rows {
+				sanitize(row)
 			}
-			if strings.TrimSpace(row[htmlIndex].Text) == "" {
-				return
-			}
-			sanitized, plainText := s.parser.SanitizeHTML(row[htmlIndex].Text, "")
-			row[htmlIndex].Text = sanitized
-			if textIndex, ok := indexOf[textColumn]; ok && textIndex < len(row) {
-				row[textIndex] = storage.BackupValue{Kind: "text", Text: plainText}
-			}
-		}
-		for rowIndex := range table.Rows {
-			row := table.Rows[rowIndex]
-			sanitizeColumn(row, "sanitized_html", "plain_text")
-			sanitizeColumn(row, "readability_html", "readability_text")
 		}
 	}
 	return document
 }
 
-func sanitizeSnapshotURLs(rows [][]storage.BackupValue, indexOf map[string]int, columns ...string) {
+// BackupRowSanitizer shares the same content policy for cloud snapshots and
+// on-disk portable backups. Resolve the columns once per table.
+func (s *FeedService) BackupRowSanitizer(table storage.BackupTable) func([]storage.BackupValue) {
+	var urlColumns []string
+	switch table.Name {
+	case "feeds":
+		urlColumns = []string{"url", "canonical_url", "site_url", "icon_url"}
+	case "entries":
+		urlColumns = []string{"canonical_url", "lead_image_url", "audio_url", "video_url"}
+	case "entry_contents":
+	default:
+		return nil
+	}
+	indexOf := make(map[string]int, len(table.Columns))
+	for i, col := range table.Columns {
+		indexOf[col] = i
+	}
+	if len(urlColumns) > 0 {
+		return func(row []storage.BackupValue) { sanitizeSnapshotURLs(row, indexOf, urlColumns...) }
+	}
+	sanitizeColumn := func(row []storage.BackupValue, htmlColumn, textColumn string) {
+		htmlIndex, ok := indexOf[htmlColumn]
+		if !ok || htmlIndex >= len(row) || row[htmlIndex].Kind != "text" {
+			return
+		}
+		if strings.TrimSpace(row[htmlIndex].Text) == "" {
+			return
+		}
+		sanitized, plainText := s.parser.SanitizeHTML(row[htmlIndex].Text, "")
+		row[htmlIndex].Text = sanitized
+		if textIndex, ok := indexOf[textColumn]; ok && textIndex < len(row) {
+			row[textIndex] = storage.BackupValue{Kind: "text", Text: plainText}
+		}
+	}
+	return func(row []storage.BackupValue) {
+		sanitizeColumn(row, "sanitized_html", "plain_text")
+		sanitizeColumn(row, "readability_html", "readability_text")
+	}
+}
+
+func sanitizeSnapshotURLs(row []storage.BackupValue, indexOf map[string]int, columns ...string) {
 	for _, column := range columns {
 		index, ok := indexOf[column]
 		if !ok {
 			continue
 		}
-		for rowIndex := range rows {
-			if index >= len(rows[rowIndex]) || rows[rowIndex][index].Kind != "text" {
-				continue
-			}
-			value := strings.TrimSpace(rows[rowIndex][index].Text)
-			parsed, err := url.Parse(value)
-			if value == "" || (err == nil && parsed.Host != "" && (parsed.Scheme == "http" || parsed.Scheme == "https")) {
-				rows[rowIndex][index].Text = value
-				continue
-			}
-			rows[rowIndex][index].Text = ""
+		if index >= len(row) || row[index].Kind != "text" {
+			continue
 		}
+		value := strings.TrimSpace(row[index].Text)
+		parsed, err := url.Parse(value)
+		if value == "" || (err == nil && parsed.Host != "" && (parsed.Scheme == "http" || parsed.Scheme == "https")) {
+			row[index].Text = value
+			continue
+		}
+		row[index].Text = ""
 	}
 }
 
@@ -184,9 +193,9 @@ func (s *FeedService) AddFeed(ctx context.Context, input AddFeedInput) (domain.F
 	if err != nil {
 		return domain.Feed{}, err
 	}
-	stored, err := storage.SaveNewFeed(
-		ctx, s.db, domain.DefaultProfileID, target, canonicalURL, parsed,
-		fetched.ETag, fetched.LastModified, input.FolderID, input.TitleOverride,
+	stored, err := storage.SaveFeedSubscription(
+		ctx, s.db, target, canonicalURL, parsed, fetched.ETag, fetched.LastModified,
+		storage.SubscriptionInput{ProfileID: domain.DefaultProfileID, FolderID: input.FolderID, TitleOverride: input.TitleOverride, PreserveArchive: input.preserveArchive},
 	)
 	if err != nil {
 		return domain.Feed{}, err
@@ -206,7 +215,7 @@ func (s *FeedService) Discover(ctx context.Context, rawURL string) ([]domain.Fee
 }
 
 func (s *FeedService) RefreshFeed(ctx context.Context, feedID string) (int, error) {
-	stored, err := storage.GetFeed(ctx, s.db, feedID)
+	stored, err := storage.GetSubscribedFeed(ctx, s.db, domain.DefaultProfileID, feedID)
 	if err != nil {
 		return 0, err
 	}

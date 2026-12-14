@@ -226,6 +226,20 @@ describe("Shell actions survive the workbench view", () => {
 })
 
 describe("Shell actions below the sidebar breakpoint", () => {
+  it("returns to the reader even if the selected scope was already Today", async () => {
+    setViewportWidth(390)
+    const { container } = renderApp()
+    await screen.findByRole("heading", { name: "Today" })
+    const header = container.querySelector(".workspace-header") as HTMLElement
+    fireEvent.click(within(header).getByRole("button", { name: "Workspace" }))
+    const nav = container.querySelector(".mobile-nav") as HTMLElement
+    expect(container.querySelector(".workspace-header")).toBeNull()
+    expect(nav.querySelector("[aria-current]")).toBeNull()
+    fireEvent.click(within(nav).getByRole("button", { name: "Today" }))
+    expect(await screen.findByRole("heading", { name: "Today" })).toBeInTheDocument()
+    expect(within(nav).getByRole("button", { name: "Today" })).toHaveAttribute("aria-current", "page")
+  })
+
   it("hands the cluster to the mobile bar when the sidebar cannot show it", async () => {
     setViewportWidth(390)
     const { container } = renderApp()

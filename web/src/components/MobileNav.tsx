@@ -5,7 +5,7 @@ import type { LibraryScope } from "../api/types"
 import { localizedScopeTitle, useTranslation } from "../lib/i18n"
 
 interface MobileNavProps {
-  scope: LibraryScope
+  scope: LibraryScope | null
   onScopeChange: (scope: LibraryScope) => void
   onLibrary: () => void
   /**
@@ -28,7 +28,7 @@ export function MobileNav(props: MobileNavProps) {
   return (
     <nav className="mobile-nav" aria-label={t("mobileNavigation")}>
       {items.map(({ scope, icon: Icon }) => {
-        const active = props.scope.kind === scope.kind
+        const active = props.scope?.kind === scope.kind
         return <button className={active ? "mobile-nav__item mobile-nav__item--active" : "mobile-nav__item"} type="button" aria-current={active ? "page" : undefined} key={scope.kind} onClick={() => props.onScopeChange(scope)}><Icon weight={active ? "fill" : "regular"} /><span>{localizedScopeTitle(scope, locale)}</span></button>
       })}
       <button className="mobile-nav__item" type="button" onClick={props.onLibrary}><Books /><span>{t("library")}</span></button>

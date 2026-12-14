@@ -1,4 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog"
+import { DifferencePreview } from "./workbench/DifferencePreview"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowCounterClockwise,
@@ -53,6 +54,7 @@ import {
   createResearchTag,
   deleteResearchTag,
   downloadFile,
+  MAX_BACKUP_BYTES,
   listPreferences,
   listResearchTags,
   putPreference,
@@ -275,7 +277,7 @@ export function PreferencesDialog(props: PreferencesDialogProps) {
     setShortcut(action, chord)
   }
   const selectBackup = (file?: File) => {
-    if (file && file.size > 256 * 1024 * 1024) {
+    if (file && file.size > MAX_BACKUP_BYTES) {
       toast(t("backupTooLarge"))
       if (restoreInput.current) restoreInput.current.value = ""
       return
@@ -375,7 +377,6 @@ export function PreferencesDialog(props: PreferencesDialogProps) {
                 <div className="dialog-header preferences-header">
                   <div>
                     <Dialog.Title>{t(active.labelKey)}</Dialog.Title>
-                    <p>{t(active.descriptionKey)}</p>
                   </div>
                   <Dialog.Close asChild>
                     <button
@@ -388,7 +389,8 @@ export function PreferencesDialog(props: PreferencesDialogProps) {
                     </button>
                   </Dialog.Close>
                 </div>
-                <div className="preferences-scroll">
+                <div className="preferences-scroll" key={props.activeTab}>
+                  <p className="preferences-intro">{t(active.descriptionKey)}</p>
                   {props.activeTab === "interface" && (
                     <>
                       <section className="preference-section preference-section--row">
@@ -1019,7 +1021,7 @@ export function PreferencesDialog(props: PreferencesDialogProps) {
                               void downloadFile(
                                 "/api/v1/backup",
                                 "reflow-backup.json",
-                              ).catch(() => toast(t("downloadFailed")))
+                              ).catch((error: unknown) => toast(t(error instanceof APIError && error.status === 413 ? "backupExportTooLarge" : "downloadFailed")))
                             }}
                           >
                             <DownloadSimple />
@@ -1209,6 +1211,7 @@ function SyncAccountSection(props: {
                         ? `${props.t("synced")} ${new Intl.DateTimeFormat(props.locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(account.last_sync_at))}`
                         : props.t("notSyncedYet")))}
                 </small>
+                {conflict && props.cloud && <DifferencePreview id={account.id} />}
               </span>
               <span className="sync-account-actions">
                 <button

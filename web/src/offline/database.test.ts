@@ -86,10 +86,10 @@ describe("epoch-bound offline reading database", () => {
     expect(await database.listQuarantinedMutations()).toHaveLength(1)
   })
 
-  it("fences cache writes synchronously on reconnect while preserving queued edits", async () => {
+  it("fences cache writes synchronously on restore while preserving queued edits", async () => {
     const oldGeneration = database.getGeneration()
     await database.enqueueStateMutation(mutation("saved"))
-    const clearing = database.invalidateOfflineCache()
+    const clearing = database.beginLibraryRefresh("restore")
     expect(database.getGeneration()).not.toBe(oldGeneration)
     await database.writeCache("entry:entry-1", { title: "old" }, oldGeneration)
     await clearing
@@ -222,4 +222,18 @@ describe("epoch-bound offline reading database", () => {
     expect(await database.flushMutationOutbox()).toBe(0)
     expect(patches()).toHaveLength(0)
   })
+})
+
+it("opens a saved article after a cold offline start without enabling replay", async () => {
+  const detail = { ...page.items[0]!, sanitized_html: "<p>Cached text</p>", readability_html: null }
+  await database.writeCache(database.entryDetailCacheKey(detail.id, "English"), detail)
+  vi.resetModules()
+  const cold = await import("./database")
+  const [article] = await cold.listOfflineArticles()
+  expect(article?.title).toBe(detail.title)
+  expect(await cold.readOfflineArticle(article!)).toEqual(detail)
+  expect(patches()).toHaveLength(0)
+  await cold.forgetOfflineReaderAccess()
+  expect(await cold.listOfflineArticles()).toEqual([])
+  expect(await cold.readOfflineArticle(article!)).toBeUndefined()
 })

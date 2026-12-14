@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -65,7 +66,12 @@ func TestLibrarySyncCanMirrorWebDAVAndICloudTogether(t *testing.T) {
 
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	iCloudFile := filepath.Join(home, "Library", "Mobile Documents", "com~apple~CloudDocs", "ReFlow", "reflow-library.json")
+	t.Setenv("USERPROFILE", home)
+	roots, err := iCloudRootsForPlatform(runtime.GOOS, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	iCloudFile := filepath.Join(roots[0], "ReFlow", "reflow-library.json")
 	syncService := newSyncService(db, NewFeedService(db, nil), box, func(bool) *http.Client { return webDAV.Client() })
 	webDAVAccount, err := syncService.CreateAccount(ctx, SyncAccountInput{
 		Provider: "webdav", Name: "WebDAV mirror", Endpoint: webDAV.URL + "/reflow-library.json",
@@ -336,5 +342,59 @@ func TestWebDAVSnapshotWriteCreatesMissingCollectionAndRetries(t *testing.T) {
 	}
 	if !collectionCreated || writes != 2 {
 		t.Fatalf("snapshot write did not create and retry: created=%v writes=%d", collectionCreated, writes)
+	}
+}
+
+func TestFirstWebDAVSyncProtectsLocalOrganization(t *testing.T) {
+	ctx := context.Background()
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "library.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	remote, err := storage.ExportLibrarySnapshot(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dav := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("unexpected %s", r.Method)
+			w.WriteHeader(405)
+			return
+		}
+		w.Header().Set("ETag", `"v1"`)
+		if err := json.NewEncoder(w).Encode(remote); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer dav.Close()
+	folder, err := storage.EnsureFolder(ctx, db, domain.DefaultProfileID, nil, "Local research")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag, err := storage.CreateTag(ctx, db, domain.DefaultProfileID, "Bibliography", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, err := secretbox.LoadOrCreate(filepath.Join(t.TempDir(), "key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := newSyncService(db, NewFeedService(db, nil), box, func(bool) *http.Client { return dav.Client() })
+	account, err := svc.CreateAccount(ctx, SyncAccountInput{Provider: "webdav", Endpoint: dav.URL + "/reflow-library.json", AllowPrivateNetwork: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := svc.Run(ctx, account.ID, nil)
+	if syncadapter.ErrorCode(err) != "conflict" || result.Action != "conflict" {
+		t.Fatalf("expected first sync conflict: %+v %v", result, err)
+	}
+	folders, err := storage.ListFolders(ctx, db, domain.DefaultProfileID)
+	if err != nil || len(folders) != 1 || folders[0].ID != folder.ID {
+		t.Fatalf("folders: %+v %v", folders, err)
+	}
+	tags, err := storage.ListTags(ctx, db, domain.DefaultProfileID)
+	if err != nil || len(tags) != 1 || tags[0].ID != tag.ID {
+		t.Fatalf("tags: %+v %v", tags, err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -29,8 +30,11 @@ func TestBoxPersistsKeyAndAuthenticatesContext(t *testing.T) {
 		t.Fatal("expected associated data mismatch to fail")
 	}
 	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("unexpected key permissions: %v, %v", info.Mode().Perm(), err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("unexpected POSIX key permissions: %v", info.Mode().Perm())
 	}
 }
 
@@ -50,6 +54,9 @@ func TestLoadOrCreateRejectsSymlink(t *testing.T) {
 }
 
 func TestLoadOrCreateTightensExistingKeyPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows file ACLs are not POSIX permission bits")
+	}
 	path := filepath.Join(t.TempDir(), "master.key")
 	if err := os.WriteFile(path, make([]byte, 32), 0o644); err != nil {
 		t.Fatal(err)

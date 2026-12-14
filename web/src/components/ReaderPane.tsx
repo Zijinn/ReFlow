@@ -105,6 +105,7 @@ interface ReaderPaneProps {
   onConfigureAI: () => void
   aiOpen?: boolean
   onToggleAI?: () => void
+  onLinkPaper?: (source: { id: string; title: string; reference: string; body: string }) => void
 }
 
 export function ReaderPane(props: ReaderPaneProps) {
@@ -456,6 +457,11 @@ export function ReaderPane(props: ReaderPaneProps) {
           <ArrowLeft />
         </button>
         <div className="reader-toolbar__spacer" />
+        {props.onLinkPaper && <button type="button" className="rf-link" disabled={annotationsQuery.isFetching}
+          onClick={() => props.onLinkPaper?.({
+            id: entry.id, title: headline, reference: entry.doi || entry.canonical_url || "",
+            body: entryAnnotations.map(a => [a.quote, a.note].filter(Boolean).join("\n")).join("\n\n"),
+          })}>{t("linkPaper")}</button>}
         <div className="reader-ai-menu" ref={aiMenuRef}>
           <button
             className={

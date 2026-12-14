@@ -159,7 +159,7 @@ body,
 
 /* The workbench module switcher lives in the sidebar on desktop; keep the
    inline one only where the sidebar is unavailable (the mobile shell). */
-@media (min-width: 900px) {
+@media (min-width: 901px) {
   .wb-task-module-nav {
     display: none;
   }
@@ -558,7 +558,7 @@ body,
 
 /* Desktop: the sidebar owns module and view switching. The inline strips stay
    as the narrow-screen fallback, exactly like the research tabs already do. */
-@media (min-width: 900px) {
+@media (min-width: 901px) {
   .wb-task-view-nav {
     display: none;
   }
@@ -567,7 +567,7 @@ body,
     padding-top: 28px;
   }
 }
-@media (max-width: 899px) {
+@media (max-width: 900px) {
   .wb-task-view-nav .wb-nav-item,
   .wb-research-nav .wb-nav-item {
     min-height: 30px;

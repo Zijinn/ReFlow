@@ -49,6 +49,7 @@ func main() {
 	handler.ConfigureReminders(cfg.RemindersList, cfg.RemindersStatePath)
 	appContext, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	go storage.RunDailyBackups(appContext, db, cfg.DBPath, logger)
 	if err := handler.Start(appContext); err != nil {
 		logger.Error("start application services", "error", err)
 		os.Exit(1)
@@ -153,6 +154,11 @@ func main() {
 	window.Center()
 	persistWindowSizeOnResize(window, cfg.DataDir)
 
+	// Wails enumerates monitors on Run. Windows denies that query while the
+	// input desktop is locked; keep the API and single-instance owner alive.
+	if err := waitForInteractiveDesktop(appContext, logger); err != nil {
+		return
+	}
 	if err := app.Run(); err != nil {
 		logger.Error("run desktop application", "error", err)
 		os.Exit(1)

@@ -87,11 +87,13 @@ import { keyboardChord } from "../lib/shortcuts"
 import { applyTheme } from "../lib/theme"
 import {
   clearOfflineStorage,
+  forgetOfflineReaderAccess,
   enqueueStateMutation,
   flushMutationOutbox,
   getGeneration,
   getKnownLibraryEpoch,
-  invalidateOfflineCache,
+  beginLibraryRefresh,
+  type LibraryRefreshReason,
   quarantineStateMutation,
   reconcileLibraryEpoch,
   queueStateMutation,
@@ -110,6 +112,8 @@ import { PaneDivider } from "./PaneDivider"
 import { Toaster } from "./Toaster"
 import { WorkspaceHeader } from "./WorkspaceHeader"
 import { AIWorkbench } from "./AIWorkbench"
+import type { PanelRequest } from "./workbench/ResearchPanel"
+import "./workbench/research-panel.css"
 import type { EditAIProfileInput } from "./AIProfileDialog"
 import type { PreferenceTab } from "./PreferencesDialog"
 
@@ -121,6 +125,9 @@ const AIProfileDialog = lazy(() =>
 )
 const PreferencesDialog = lazy(() =>
   import("./PreferencesDialog").then((module) => ({ default: module.PreferencesDialog })),
+)
+const OfflineReader = lazy(() =>
+  import("./OfflineReader").then(module => ({ default: module.OfflineReader })),
 )
 const ReaderPane = lazy(() =>
   import("./ReaderPane").then((module) => ({ default: module.ReaderPane })),
@@ -139,6 +146,7 @@ const LibraryOrganizationDialog = lazy(() =>
     default: module.LibraryOrganizationDialog,
   })),
 )
+const ResearchPanel = lazy(() => import("./workbench/ResearchPanel"))
 const Workbench = lazy(() =>
   import("./workbench/Workbench").then((module) => ({ default: module.Workbench })),
 )
@@ -193,6 +201,11 @@ export function AppShell() {
   // 保存后 `closeSecondaryDialog` 再把它挂载回来，本地 state 会被重置成界面栏。
   const [preferencesTab, setPreferencesTab] = useState<PreferenceTab>("interface")
   const [commandOpen, setCommandOpen] = useState(false)
+  const [panel, setPanel] = useState<PanelRequest | null>(null)
+  const [jump, setJump] = useState<{ sequence: number; paperID?: string; message?: string }>({ sequence: 0 })
+  const consumeJump = useCallback(() => {
+    setJump(prev => prev.paperID ? { sequence: prev.sequence } : prev)
+  }, [])
   const [syncAccountOpen, setSyncAccountOpen] = useState(false)
   const [syncAccountProvider, setSyncAccountProvider] = useState<SyncProviderID>()
   const [syncAccountEditing, setSyncAccountEditing] = useState<SyncAccount>()
@@ -334,35 +347,47 @@ export function AppShell() {
     queryFn: async ({ signal }) => {
       const generation = getGeneration()
       const storedEpoch = await getKnownLibraryEpoch()
-      const value = await getServerStatus(signal)
+      let value: ServerStatus
+      try {
+        value = await getServerStatus(signal)
+      } catch (error) {
+        if (generation === getGeneration() && error instanceof APIError && (error.status === 401 || error.status === 403)) {
+          await forgetOfflineReaderAccess()
+        }
+        throw error
+      }
       if (generation !== getGeneration()) throw new Error("Library changed during status request")
+      if (value.device_auth_required && !value.device_authenticated && storedEpoch) await forgetOfflineReaderAccess()
       return { ...value, generationAtRequest: generation, storedEpochAtRequest: storedEpoch }
     },
     retry: false,
-    refetchInterval: 30_000,
+    networkMode: "always",
+    refetchOnReconnect: "always",
+    refetchInterval: online ? query => query.state.error instanceof TypeError ? 5_000 : 30_000 : false,
   })
   const bootstrapState = getBootstrapState(status)
   const [boundEpoch, setBoundEpoch] = useState<string | null>(null)
   const [epochError, setEpochError] = useState<Error | null>(null)
   const activeBoundary = useRef<Promise<void> | null>(null)
-  const boundaryQueued = useRef(false)
+  const pendingBoundary = useRef<LibraryRefreshReason | null>(null)
   const serverEpoch = status.data?.library_epoch
   // Old mock/legacy servers may render read-only data, but no unbound mutation
   // is replayed. The current server always supplies an epoch before data loads.
   const libraryEnabled = bootstrapState === "ready" && (!serverEpoch || boundEpoch === serverEpoch)
-  const recoverLibrary = useCallback((): Promise<void> => {
-    boundaryQueued.current = true
+  const recoverLibrary = useCallback((reason: LibraryRefreshReason = "restore"): Promise<void> => {
+    if (pendingBoundary.current !== "restore") pendingBoundary.current = reason
     if (activeBoundary.current) {
-      void invalidateOfflineCache().catch(() => undefined)
+      void beginLibraryRefresh(reason).catch(() => undefined)
       return activeBoundary.current
     }
     activeBoundary.current = (async () => {
       do {
-        boundaryQueued.current = false
+        const nextReason = pendingBoundary.current ?? reason
+        pendingBoundary.current = null
         setBoundEpoch(null)
         try {
-          const epoch = await refreshLibraryBoundary(queryClient)
-          if (boundaryQueued.current) continue
+          const epoch = await refreshLibraryBoundary(queryClient, nextReason)
+          if (pendingBoundary.current) continue
           if (boundEpoch !== epoch) {
             selectEntry(null)
             setScope({ kind: "today", title: "Today" })
@@ -374,11 +399,11 @@ export function AppShell() {
           const completed = await flushMutationOutbox()
           if (completed > 0) await queryClient.invalidateQueries()
         } catch (error: unknown) {
-          if (boundaryQueued.current) continue
+          if (pendingBoundary.current) continue
           setEpochError(error instanceof Error ? error : new Error("Library recovery failed"))
           throw error
         }
-      } while (boundaryQueued.current)
+      } while (pendingBoundary.current)
     })().finally(() => { activeBoundary.current = null })
     return activeBoundary.current
   }, [boundEpoch, queryClient, selectEntry, setScope])
@@ -1112,8 +1137,8 @@ export function AppShell() {
   useEffect(() => {
     if (!libraryEnabled || !("EventSource" in window)) return
     const source = new EventSource("/api/v1/events")
-    return listenLibraryEvents(source, queryClient, () => {
-      void recoverLibrary().catch(() => toast(t("offlineRecoveryFailed")))
+    return listenLibraryEvents(source, queryClient, (reason) => {
+      void recoverLibrary(reason).catch(() => toast(t("offlineRecoveryFailed")))
     }, setSSEState)
   }, [libraryEnabled, queryClient, recoverLibrary, setSSEState, t])
 
@@ -1186,6 +1211,13 @@ export function AppShell() {
     shortcuts,
   ])
 
+  if ((!online && status.isPending) || (bootstrapState === "error" && status.error instanceof TypeError)) {
+    return (
+      <Suspense fallback={<main className="bootstrap-state" role="status">{t("loadingArticles")}</main>}>
+        <OfflineReader retry={() => void status.refetch()} retrying={status.isFetching} />
+      </Suspense>
+    )
+  }
   if (bootstrapState !== "ready" || !libraryEnabled) {
     return (
       <BootstrapBoundary
@@ -1205,6 +1237,11 @@ export function AppShell() {
         }
       />
     )
+  }
+
+  function openMobileScope(next: LibraryScope) {
+    setScope(next)
+    setAppView("reader")
   }
 
   const shellActions = (
@@ -1282,6 +1319,11 @@ export function AppShell() {
           {appView === "workbench" ? (
             <Suspense fallback={<ReaderPlaceholder label={t("workbench")} message={t("workbench")} />}>
               <Workbench
+                key={jump.sequence}
+                onJumpConsumed={consumeJump}
+                initialPaperID={jump.paperID}
+                initialMessage={jump.message}
+                onPanel={(page, paperID) => setPanel({ page, paperID })}
                 aiOpen={aiOpen}
                 aiProfiles={aiProfiles.data?.items ?? []}
                 aiPanelWidth={aiPanelWidth}
@@ -1299,6 +1341,8 @@ export function AppShell() {
           ) : (
           <>
           <WorkspaceHeader
+            onGlobalSearch={() => setPanel({ page: "globalSearch", query: search })}
+            onOpenWorkbench={isDesktopShell ? undefined : () => setAppView("workbench")}
             scope={scope}
             search={search}
             searchShortcut={shortcuts.search}
@@ -1334,6 +1378,7 @@ export function AppShell() {
                 fallback={<ReaderPlaceholder label={t("reader")} message={t("loadingArticle")} />}
               >
                 <ReaderPane
+                  onLinkPaper={(source) => setPanel({ page: "researchArchive", source })}
                   key={selectedEntryID}
                   summary={selectedEntry}
                   detail={entryDetail.data}
@@ -1402,8 +1447,8 @@ export function AppShell() {
         />
         )}
         <MobileNav
-          scope={scope}
-          onScopeChange={setScope}
+          scope={appView === "reader" ? scope : null}
+          onScopeChange={openMobileScope}
           onLibrary={() => setMobileLibraryOpen(true)}
           actions={isDesktopShell ? null : shellActions}
         />
@@ -1415,7 +1460,7 @@ export function AppShell() {
           tags={tags.data?.items ?? []}
           savedFilters={savedFilters.data?.items ?? []}
           onOpenChange={setMobileLibraryOpen}
-          onScopeChange={setScope}
+          onScopeChange={openMobileScope}
         />
         {!online && <div className="offline-banner">{t("offlineMode")}</div>}
         <OfflineRecoveryDialog onRecovered={async () => {
@@ -1547,6 +1592,35 @@ export function AppShell() {
             />
           </Suspense>
         )}
+        {panel && <Suspense fallback={null}>
+          <ResearchPanel request={panel} onClose={() => setPanel(null)}
+            onEntry={(id) => {
+              setPanel(null)
+              setScope({ kind: "all", title: "All feeds" })
+              setSearch("")
+              setAppView("reader")
+              selectEntry(id)
+            }}
+            onPaper={(paper, message) => {
+              const store = useReaderStore.getState()
+              store.setWorkbenchModule("research")
+              store.setWorkbenchTab(paper.kind)
+              setJump(prev => ({ sequence: prev.sequence + 1, paperID: paper.id, message }))
+              if (message) setAIOpen(true)
+              setPanel(null)
+              setAppView("workbench")
+            }}
+            onTask={(kind, id) => {
+              const store = useReaderStore.getState()
+              store.setWorkbenchModule("tasks")
+              store.setTaskView(kind === "quick" ? "quick" : "long")
+              store.setTaskFocus({ kind, id })
+              setJump(prev => ({ sequence: prev.sequence + 1 }))
+              setAppView("workbench")
+              setPanel(null)
+            }}
+          />
+        </Suspense>}
         {commandOpen && (
           <Suspense fallback={null}>
             <CommandPalette

@@ -309,12 +309,5 @@ func UpdateQuickTask(ctx context.Context, db *sql.DB, profileID, id string, patc
 }
 
 func DeleteQuickTask(ctx context.Context, db *sql.DB, profileID, id string) error {
-	result, err := db.ExecContext(ctx, `DELETE FROM quick_tasks WHERE profile_id = ? AND id = ?`, profileID, id)
-	if err != nil {
-		return fmt.Errorf("delete quick task: %w", err)
-	}
-	if affected, _ := result.RowsAffected(); affected == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return deleteWithRecovery(ctx, db, profileID, "quick_tasks", id)
 }

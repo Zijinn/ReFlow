@@ -320,8 +320,9 @@ describe("ResearchPage", () => {
         {...props()}
       />,
     )
+    const sortButton = screen.getByRole("button", { name: "Sort" })
     const pickSort = (option: string) => {
-      fireEvent.click(screen.getByRole("button", { name: "Sort" }))
+      fireEvent.click(sortButton)
       fireEvent.click(screen.getByRole("option", { name: option }))
     }
     // 默认：手动顺序（papers prop 顺序）。

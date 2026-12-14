@@ -28,6 +28,16 @@ func GetFeed(ctx context.Context, db *sql.DB, feedID string) (domain.Feed, error
 	return feed, err
 }
 
+func GetSubscribedFeed(ctx context.Context, db *sql.DB, profileID, feedID string) (domain.Feed, error) {
+	row := db.QueryRowContext(ctx, `SELECT `+qualifiedFeedColumns("f")+` FROM feeds f
+    JOIN active_subscriptions s ON s.feed_id = f.id WHERE s.profile_id = ? AND f.id = ?`, profileID, feedID)
+	feed, err := scanFeed(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Feed{}, ErrNotFound
+	}
+	return feed, err
+}
+
 func GetFeedByCanonicalURL(ctx context.Context, db *sql.DB, canonicalURL string) (domain.Feed, error) {
 	row := db.QueryRowContext(ctx, "SELECT "+feedColumns+" FROM feeds WHERE canonical_url = ?", canonicalURL)
 	feed, err := scanFeed(row)
@@ -41,7 +51,7 @@ func ListFeeds(ctx context.Context, db *sql.DB, profileID string) ([]domain.Feed
 	rows, err := db.QueryContext(ctx, `
 		SELECT `+qualifiedFeedColumns("f")+`
 		FROM feeds f
-		JOIN subscriptions s ON s.feed_id = f.id
+		JOIN active_subscriptions s ON s.feed_id = f.id
 		WHERE s.profile_id = ?
 		ORDER BY COALESCE(s.title_override, f.title) COLLATE NOCASE, f.id`, profileID)
 	if err != nil {
@@ -75,6 +85,21 @@ func SaveNewFeed(
 	folderID *string,
 	titleOverride *string,
 ) (domain.Feed, error) {
+	return SaveFeedSubscription(ctx, db, sourceURL, canonicalURL, parsed, etag, lastModified, SubscriptionInput{
+		ProfileID: profileID, FolderID: folderID, TitleOverride: titleOverride,
+	})
+}
+
+type SubscriptionInput struct {
+	ProfileID               string
+	FolderID, TitleOverride *string
+	PreserveArchive         bool
+}
+
+var ErrSubscriptionArchived = errors.New("subscription was archived")
+
+func SaveFeedSubscription(ctx context.Context, db *sql.DB, sourceURL, canonicalURL string, parsed domain.ParsedFeed, etag, lastModified *string, input SubscriptionInput) (domain.Feed, error) {
+	profileID := input.ProfileID
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.Feed{}, fmt.Errorf("begin save feed transaction: %w", err)
@@ -121,18 +146,25 @@ func SaveNewFeed(
 		return domain.Feed{}, fmt.Errorf("resolve feed ID: %w", err)
 	}
 
-	_, err = tx.ExecContext(ctx, `
+	subscription, err := tx.ExecContext(ctx, `
 		INSERT INTO subscriptions (
 			id, profile_id, feed_id, folder_id, title_override, created_at, updated_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(profile_id, feed_id) DO UPDATE SET
+            is_archived = 0,
 			folder_id = COALESCE(excluded.folder_id, subscriptions.folder_id),
 			title_override = COALESCE(excluded.title_override, subscriptions.title_override),
-			updated_at = excluded.updated_at`,
-		uuid.NewString(), profileID, feedID, nullable(folderID), nullable(titleOverride), formatTime(now), formatTime(now),
+			updated_at = excluded.updated_at
+            WHERE subscriptions.is_archived = 0 OR ?`,
+		uuid.NewString(), profileID, feedID, nullable(input.FolderID), nullable(input.TitleOverride), formatTime(now), formatTime(now), !input.PreserveArchive,
 	)
 	if err != nil {
 		return domain.Feed{}, fmt.Errorf("upsert subscription: %w", err)
+	}
+	if n, err := subscription.RowsAffected(); err != nil {
+		return domain.Feed{}, err
+	} else if n == 0 {
+		return domain.Feed{}, ErrSubscriptionArchived
 	}
 	if err := rescheduleFeed(ctx, tx, feedID, now); err != nil {
 		return domain.Feed{}, err
@@ -175,7 +207,7 @@ func SaveFeedRefresh(
 			etag = ?, last_modified = ?, last_checked_at = ?, last_success_at = ?,
 			next_check_at = ?, failure_count = 0, last_error_code = NULL,
 			last_error_message = NULL, updated_at = ?
-		WHERE id = ?`,
+		WHERE id = ? AND EXISTS (SELECT 1 FROM active_subscriptions s WHERE s.feed_id = feeds.id)`,
 		nullable(parsed.SiteURL), parsed.Title, nullable(parsed.Description), nullable(parsed.IconURL), parsed.Format,
 		contentKind, contentKind,
 		nullable(etag), nullable(lastModified), formatTime(now), formatTime(now), formatTime(nextCheck), formatTime(now), feedID,
@@ -256,45 +288,33 @@ func DeleteSubscription(ctx context.Context, db *sql.DB, profileID, feedID strin
 		return fmt.Errorf("begin delete subscription: %w", err)
 	}
 	defer tx.Rollback()
-	result, err := tx.ExecContext(ctx, "DELETE FROM subscriptions WHERE profile_id = ? AND feed_id = ?", profileID, feedID)
-	if err != nil {
-		return fmt.Errorf("delete subscription: %w", err)
+	// Preserve membership even for previously unseen entries of a shared feed.
+	if _, err := tx.ExecContext(ctx, `
+    INSERT INTO entry_states(profile_id, entry_id)
+    SELECT s.profile_id, e.id FROM active_subscriptions s JOIN entries e ON e.feed_id = s.feed_id
+    WHERE s.profile_id = ? AND s.feed_id = ?
+    ON CONFLICT(profile_id, entry_id) DO NOTHING`, profileID, feedID); err != nil {
+		return fmt.Errorf("archive subscription entries: %w", err)
 	}
-	affected, _ := result.RowsAffected()
+	result, err := tx.ExecContext(ctx, `
+    UPDATE subscriptions SET is_archived = 1, hide_from_timeline = 0, updated_at = ?
+    WHERE profile_id = ? AND feed_id = ? AND is_archived = 0`, formatTime(time.Now().UTC()), profileID, feedID)
+	if err != nil {
+		return fmt.Errorf("archive subscription: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
 	if affected == 0 {
 		return ErrNotFound
 	}
-	var remaining int
-	if err := tx.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM subscriptions WHERE feed_id = ?", feedID).Scan(&remaining); err != nil {
-		return fmt.Errorf("count remaining subscriptions: %w", err)
-	}
-	if remaining == 0 {
-		// entries_fts is a virtual table and does not participate in the
-		// entries cascade; without this the index keeps dead rows forever.
-		if _, err := tx.ExecContext(ctx,
-			"DELETE FROM entries_fts WHERE entry_id IN (SELECT id FROM entries WHERE feed_id = ?)",
-			feedID); err != nil {
-			return fmt.Errorf("delete feed search rows: %w", err)
-		}
-		// sync_mappings is not a foreign-key child of entries. Leaving a
-		// mapping to a deleted entry makes the next remote state update fail
-		// with ErrNotFound and blocks that account's cursor forever.
-		if _, err := tx.ExecContext(ctx, `
-			DELETE FROM sync_mappings WHERE local_kind = 'entry'
-				AND local_id IN (SELECT id FROM entries WHERE feed_id = ?)`, feedID); err != nil {
-			return fmt.Errorf("delete feed sync mappings: %w", err)
-		}
-		if _, err := tx.ExecContext(ctx,
-			"DELETE FROM sync_mappings WHERE local_kind = 'feed' AND local_id = ?", feedID); err != nil {
-			return fmt.Errorf("delete feed sync mapping: %w", err)
-		}
-	}
 	if _, err := tx.ExecContext(ctx, `
-		DELETE FROM feeds WHERE id = ? AND NOT EXISTS (
-			SELECT 1 FROM subscriptions WHERE feed_id = feeds.id
-		)`, feedID); err != nil {
-		return fmt.Errorf("delete orphan feed: %w", err)
+    DELETE FROM sync_mappings WHERE account_id IN (SELECT id FROM sync_accounts WHERE profile_id = ?)
+    AND ((local_kind = 'feed' AND local_id = ?) OR
+         (local_kind = 'entry' AND local_id IN (SELECT id FROM entries WHERE feed_id = ?)))`,
+		profileID, feedID, feedID); err != nil {
+		return fmt.Errorf("remove subscription sync mappings: %w", err)
 	}
 	return tx.Commit()
 }
@@ -309,7 +329,7 @@ func ListSubscriptions(ctx context.Context, db *sql.DB, profileID string) ([]dom
 			s.view_mode, s.refresh_policy, s.refresh_interval_minutes,
 			f.failure_count, f.last_error_code, f.last_error_message, f.last_success_at,
 			s.hide_from_timeline, s.created_at, s.updated_at
-		FROM subscriptions s
+		FROM active_subscriptions s
 		JOIN feeds f ON f.id = s.feed_id
 		WHERE s.profile_id = ?
 		ORDER BY COALESCE(s.folder_id, ''), s.position, COALESCE(s.title_override, f.title) COLLATE NOCASE, s.id`, profileID)
@@ -380,7 +400,7 @@ func UpdateSubscription(ctx context.Context, db *sql.DB, profileID, feedID strin
 			hide_from_timeline = COALESCE(?, hide_from_timeline),
 			position = COALESCE(?, position),
 			updated_at = ?
-		WHERE profile_id = ? AND feed_id = ?`,
+		WHERE profile_id = ? AND feed_id = ? AND is_archived = 0`,
 		setFolder, nullable(patch.FolderID), setTitle, nullable(patch.TitleOverride),
 		nullable(patch.ViewMode), nullableInt(patch.RefreshIntervalMinutes), setRefreshPolicy, nullable(patch.RefreshPolicy), nullableInt(patch.RefreshIntervalMinutes), nullableInt(patch.RefreshIntervalMinutes),
 		nullableBool(patch.HideFromTimeline), nullableInt(patch.Position), formatTime(now), profileID, feedID,
@@ -419,7 +439,8 @@ func ListDueFeeds(ctx context.Context, db *sql.DB, limit int) ([]domain.Feed, er
 	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT `+feedColumns+` FROM feeds
-		WHERE next_check_at IS NULL OR next_check_at <= ?
+		WHERE (next_check_at IS NULL OR next_check_at <= ?)
+            AND EXISTS (SELECT 1 FROM active_subscriptions s WHERE s.feed_id = feeds.id)
 		ORDER BY COALESCE(next_check_at, created_at), id LIMIT ?`, formatTime(time.Now().UTC()), limit)
 	if err != nil {
 		return nil, fmt.Errorf("list due feeds: %w", err)
@@ -452,7 +473,7 @@ func nextFeedCheck(ctx context.Context, queryer feedQueryer, feedID string, now 
 			COALESCE(SUM(CASE WHEN refresh_policy = 'never' THEN 1 ELSE 0 END), 0),
 			COALESCE(MIN(CASE WHEN refresh_policy = 'fixed' AND refresh_interval_minutes > 0
 				THEN refresh_interval_minutes END), 0)
-		FROM subscriptions WHERE feed_id = ?`, feedID).Scan(&total, &neverCount, &fixedMinutes); err != nil {
+		FROM active_subscriptions WHERE feed_id = ?`, feedID).Scan(&total, &neverCount, &fixedMinutes); err != nil {
 		return time.Time{}, fmt.Errorf("read feed refresh policy: %w", err)
 	}
 	if total.Valid && total.Int64 > 0 && neverCount.Valid && neverCount.Int64 == total.Int64 {
@@ -536,8 +557,9 @@ func upsertEntries(ctx context.Context, tx *sql.Tx, profileID, feedID string, en
 				return nil, fmt.Errorf("insert entry: %w", err)
 			}
 			_, err = tx.ExecContext(ctx, `
-				INSERT INTO entry_states (profile_id, entry_id, updated_at) VALUES (?, ?, ?)`,
-				profileID, entryID, formatTime(now))
+				INSERT INTO entry_states (profile_id, entry_id, updated_at)
+                SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM active_subscriptions WHERE profile_id = ? AND feed_id = ?)`,
+				profileID, entryID, formatTime(now), profileID, feedID)
 			if err != nil {
 				return nil, fmt.Errorf("insert entry state: %w", err)
 			}

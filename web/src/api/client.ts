@@ -46,6 +46,7 @@ import type {
   RemindersSyncDirection,
 } from "./types"
 import { entryDetailCacheKey, entryPageCacheKey, getGeneration, readCache, writeCache } from "../offline/database"
+import { desktopPlatform } from "../lib/desktop"
 import type { ReaderAnnotation } from "../lib/annotations"
 import type { TaskOutline } from "../lib/taskOutline"
 
@@ -421,6 +422,50 @@ export function getAIChat(sessionID: string, signal?: AbortSignal): Promise<AICh
   return request<AIChatSession>(`/api/v1/ai/chats/${encodeURIComponent(sessionID)}`, { signal })
 }
 
+export interface ResearchRecord {
+  id: string
+  paper_id: string
+  kind: "idea" | "source" | "version" | "submission" | "review"
+  title: string
+  body: string
+  reference: string
+  entry_id: string
+  created_at: string
+}
+
+interface TrashItem {
+  id: string
+  title: string
+  kind: string
+  deleted_at: string
+}
+
+interface Difference { table: string; local: number; remote: number; changed: number }
+
+export function previewDifferences(account: string, signal?: AbortSignal) {
+  return request<ListResponse<Difference>>(`/api/v1/sync/accounts/${encodeURIComponent(account)}/differences`, { signal, cache: "no-store" })
+}
+
+export function listRecords(signal?: AbortSignal) {
+  return request<ListResponse<ResearchRecord>>("/api/v1/research/records", { signal })
+}
+
+export function addRecord(record: Omit<ResearchRecord, "id" | "created_at">) {
+  return request<ResearchRecord>("/api/v1/research/records", { method: "POST", body: JSON.stringify(record) })
+}
+
+export function deleteRecord(id: string) {
+  return request<void>(`/api/v1/research/records/${encodeURIComponent(id)}`, { method: "DELETE" })
+}
+
+export function listTrash(signal?: AbortSignal) {
+  return request<ListResponse<TrashItem>>("/api/v1/research/trash", { signal })
+}
+
+export function resolveTrash(id: string, restore: boolean) {
+  return request<void>(`/api/v1/research/trash/${encodeURIComponent(id)}${restore ? "/restore" : ""}`, { method: restore ? "POST" : "DELETE" })
+}
+
 export function listResearchPapers(
   kind: ResearchKind,
   signal?: AbortSignal,
@@ -551,7 +596,7 @@ export function cancelJob(jobID: string): Promise<Job> {
 }
 
 export function getServerStatus(signal?: AbortSignal): Promise<ServerStatus> {
-  return request<ServerStatus>("/api/v1/status", { signal })
+  return request<ServerStatus>("/api/v1/status", { signal, cache: "no-store" })
 }
 
 export function listSubscriptions(signal?: AbortSignal): Promise<ListResponse<Subscription>> {
@@ -888,14 +933,15 @@ export async function importOPML(file: File): Promise<Job> {
   return (await response.json()) as Job
 }
 
-const MAX_BACKUP_BYTES = 256 * 1024 * 1024
+export const MAX_BACKUP_BYTES = 500 * 1024 * 1024
 
 export async function restoreBackup(file: File): Promise<void> {
   if (file.size > MAX_BACKUP_BYTES) {
-    throw new APIError(413, "Backup file is larger than 256 MB")
+    throw new APIError(413, "Backup file is larger than 500 MiB")
   }
   const headers = new Headers({ "Content-Type": "application/json" })
-  const body = await file.text()
+  // Wails' native scheme bridge requires text; ordinary browsers upload the File directly.
+  const body = desktopPlatform() || location.protocol === "wails:" ? await file.text() : file
   const response = await fetch("/api/v1/restore", {
     method: "POST",
     headers,

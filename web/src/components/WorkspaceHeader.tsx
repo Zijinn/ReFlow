@@ -1,4 +1,4 @@
-import { MagnifyingGlass, Minus, Plus, Square, X } from "@phosphor-icons/react"
+import { Flask, MagnifyingGlass, Minus, Plus, Square, X } from "@phosphor-icons/react"
 
 import type { LibraryScope } from "../api/types"
 import { controlDesktopWindow, desktopPlatform } from "../lib/desktop"
@@ -10,6 +10,8 @@ interface WorkspaceHeaderProps {
   searchShortcut: string
   onSearchChange: (value: string) => void
   onAdd: () => void
+  onOpenWorkbench?: () => void
+  onGlobalSearch?: () => void
 }
 
 export function WorkspaceHeader(props: WorkspaceHeaderProps) {
@@ -23,9 +25,9 @@ export function WorkspaceHeader(props: WorkspaceHeaderProps) {
         <i aria-hidden="true">/</i>
         <strong>{localizedScopeTitle(props.scope, locale)}</strong>
       </div>
-      <label className="workspace-search" htmlFor="library-search">
+      <div className="workspace-search">
         <MagnifyingGlass aria-hidden="true" />
-        <span className="sr-only">{t("searchLibrary")}</span>
+        <label htmlFor="library-search" className="sr-only">{t("searchLibrary")}</label>
         <input
           id="library-search"
           type="search"
@@ -33,8 +35,11 @@ export function WorkspaceHeader(props: WorkspaceHeaderProps) {
           placeholder={t("searchFeedsAndStories")}
           onChange={(event) => props.onSearchChange(event.target.value)}
         />
-        <kbd>{props.searchShortcut}</kbd>
-      </label>
+        <span className="rf-scope">
+          <kbd>{props.searchShortcut}</kbd>
+          {props.onGlobalSearch && <button type="button" className="rf-link" onClick={props.onGlobalSearch}>{t("globalSearch")}</button>}
+        </span>
+      </div>
       {/* AI / theme / preferences used to sit here (top-right, reader only).
           They live in Sidebar.tsx's bottom-left cluster and MobileNav.tsx now,
           so the reader and the workbench share one entry point. Add-feed stays:
@@ -42,6 +47,17 @@ export function WorkspaceHeader(props: WorkspaceHeaderProps) {
           this is the only add entry the phone layout has above the hidden
           sidebar. */}
       <div className="workspace-actions">
+        {props.onOpenWorkbench && (
+          <button
+            type="button"
+            className="button workspace-switch"
+            aria-label={t("workbench")}
+            onClick={props.onOpenWorkbench}
+          >
+            <Flask aria-hidden="true" />
+            <span>{t("workbench")}</span>
+          </button>
+        )}
         <button
           className="button button--primary workspace-add"
           type="button"

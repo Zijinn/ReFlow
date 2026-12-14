@@ -858,14 +858,7 @@ func UpdateTaskThread(ctx context.Context, db *sql.DB, profileID, id string, pat
 // DeleteTaskThread drops a board and everything under it: the cascade from thread to
 // layer and item takes the placements, and each placement takes its steps.
 func DeleteTaskThread(ctx context.Context, db *sql.DB, profileID, id string) error {
-	result, err := db.ExecContext(ctx, "DELETE FROM task_threads WHERE profile_id = ? AND id = ?", profileID, id)
-	if err != nil {
-		return fmt.Errorf("delete task thread: %w", err)
-	}
-	if affected, _ := result.RowsAffected(); affected == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return deleteWithRecovery(ctx, db, profileID, "task_threads", id)
 }
 
 // --- layer writes ---
@@ -969,6 +962,9 @@ func DeleteTaskLayer(ctx context.Context, db *sql.DB, profileID, id string) erro
 		return fmt.Errorf("begin task layer delete: %w", err)
 	}
 	defer tx.Rollback()
+	if err := archiveDeleted(ctx, tx, profileID, "task_layers", id); err != nil {
+		return err
+	}
 	result, err := tx.ExecContext(ctx, "DELETE FROM task_layers WHERE profile_id = ? AND id = ?", profileID, id)
 	if err != nil {
 		return fmt.Errorf("delete task layer: %w", err)
@@ -1101,14 +1097,7 @@ func UpdateTaskItem(ctx context.Context, db *sql.DB, profileID, id string, patch
 // DeleteTaskItem drops a card and, through the cascade, its placements and their
 // steps. Papers are untouched: the link is the card's, not the paper's.
 func DeleteTaskItem(ctx context.Context, db *sql.DB, profileID, id string) error {
-	result, err := db.ExecContext(ctx, "DELETE FROM task_items WHERE profile_id = ? AND id = ?", profileID, id)
-	if err != nil {
-		return fmt.Errorf("delete task item: %w", err)
-	}
-	if affected, _ := result.RowsAffected(); affected == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return deleteWithRecovery(ctx, db, profileID, "task_items", id)
 }
 
 // ReorderTaskItems rewrites card order inside one thread to match orderedIDs, which
@@ -1274,6 +1263,9 @@ func DeleteTaskAssignment(ctx context.Context, db *sql.DB, profileID, id string)
 		return fmt.Errorf("begin task assignment delete: %w", err)
 	}
 	defer tx.Rollback()
+	if err := archiveDeleted(ctx, tx, profileID, "task_assignments", id); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM task_assignments WHERE id = ?", id); err != nil {
 		return fmt.Errorf("delete task assignment: %w", err)
 	}
@@ -1474,6 +1466,9 @@ func DeleteTaskStep(ctx context.Context, db *sql.DB, profileID, id string) error
 		return fmt.Errorf("begin task step delete: %w", err)
 	}
 	defer tx.Rollback()
+	if err := archiveDeleted(ctx, tx, profileID, "task_steps", id); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM task_steps WHERE id = ?", id); err != nil {
 		return fmt.Errorf("delete task step: %w", err)
 	}

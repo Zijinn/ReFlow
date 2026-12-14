@@ -1,10 +1,10 @@
 import "./overview-dashboard.css"
 
 import {
+  ArrowUpRight,
   Books,
   Brain,
   CalendarBlank,
-  ChartPieSlice,
   ListChecks,
   NewspaperClipping,
   NotePencil,
@@ -12,14 +12,15 @@ import {
   Sparkle,
   Star,
   Tag,
-  WarningCircle,
 } from "@phosphor-icons/react"
-import { useMemo } from "react"
+import * as Dialog from "@radix-ui/react-dialog"
+import { type ReactNode, useMemo, useRef, useState } from "react"
 
 import type { AIProfile, ResearchPaper, ResearchTag } from "../../api/types"
 import { useTranslation } from "../../lib/i18n"
 import { computeProgress } from "../../lib/research"
 import { DailyDigestCard } from "./DailyDigest"
+import { ManuscriptDesk, SubmissionRegister } from "./ManuscriptDesk"
 import { daysUntil, parseDeadline } from "./utils"
 
 export type DashboardTab = "research" | "submitted" | "published" | "calendar"
@@ -28,7 +29,6 @@ const CHART_COLORS = {
   blue: "var(--wb-hue-blue)",
   amber: "var(--wb-hue-amber)",
   teal: "var(--wb-hue-teal)",
-  warm: "var(--wb-hue-orange)",
 } as const
 
 function startOfDay(date: Date): Date {
@@ -49,14 +49,19 @@ function parsePaperDate(raw: string): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed
 }
 
-function percent(part: number, total: number): string {
-  if (total <= 0) return "0%"
-  return `${Math.round((part / total) * 100)}%`
-}
+type DetailKey =
+  | "all"
+  | "active"
+  | "due"
+  | "overdue"
+  | "priority"
+  | "nearDone"
+  | "midway"
+  | "early"
+  | "trend"
+  | number
 
-function monthDay(date: Date): string {
-  return `${date.getMonth() + 1}月${date.getDate()}日`
-}
+type UpdateWeek = { start: Date; label: string; papers: ResearchPaper[] }
 
 function daysBetween(from: Date, to: Date): number {
   return Math.round((startOfDay(to).getTime() - startOfDay(from).getTime()) / 86_400_000)
@@ -72,14 +77,24 @@ export function Dashboard(props: {
   onAskAI?: () => void
   onOpenPaper?: (paperID: string) => void
   onNavigate: (tab: DashboardTab) => void
+  onRunDigest?: () => void
+  digestRunning?: boolean
   onOpenTasks?: () => void
   onOpenPreferences?: () => void
   onOpenReader?: () => void
   onRegisterDigestRun?: (run: (() => void) | null) => void
   onDigestStateChange?: (state: { running: boolean; hasText: boolean }) => void
 }) {
-  const { t } = useTranslation()
+  const { t, locale } = useTranslation()
   const { research, submitted, published } = props
+  const [detail, setDetail] = useState<DetailKey | null>(null)
+
+  const opener = useRef<HTMLElement | SVGElement | null>(null)
+  const openDetail = (key: DetailKey) => {
+    const active = document.activeElement
+    opener.current = active instanceof HTMLElement || active instanceof SVGElement ? active : null
+    setDetail(key)
+  }
 
   const avg = useMemo(() => {
     if (research.length === 0) return 0
@@ -102,68 +117,109 @@ export function Dashboard(props: {
         if (!date) return false
         const days = daysUntil(date)
         return days >= 0 && days <= 7
-      }).length,
+      }),
     [research, submitted],
   )
 
   const priorityTag = useMemo(
     () =>
-      [...(props.tags ?? [])].sort((left, right) => left.position - right.position)[0] ??
-      undefined,
+      [...(props.tags ?? [])].sort((left, right) => left.position - right.position)[0] ?? undefined,
     [props.tags],
   )
   const priorityProjects = useMemo(
-    () =>
-      priorityTag ? research.filter((paper) => paper.tag_ids.includes(priorityTag.id)) : [],
+    () => (priorityTag ? research.filter((paper) => paper.tag_ids.includes(priorityTag.id)) : []),
     [priorityTag, research],
   )
 
   const progressBuckets = useMemo(() => {
-    let nearDone = 0
-    let midway = 0
-    let early = 0
+    const buckets: Record<"nearDone" | "midway" | "early", ResearchPaper[]> = {
+      nearDone: [],
+      midway: [],
+      early: [],
+    }
     for (const paper of research) {
       const progress = computeProgress(paper.stages)
-      if (progress >= 80) nearDone += 1
-      else if (progress >= 40) midway += 1
-      else early += 1
+      buckets[progress >= 80 ? "nearDone" : progress >= 40 ? "midway" : "early"].push(paper)
     }
-    return { nearDone, midway, early }
+    return buckets
   }, [research])
 
+  const currentMonday = startOfWeek(new Date()).getTime()
   const weeklyUpdates = useMemo(() => {
-    const currentWeek = startOfWeek(new Date())
-    const buckets = Array.from({ length: 8 }, () => 0)
+    const monday = new Date(currentMonday)
+    const dateFormat = new Intl.DateTimeFormat(locale, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    })
+    const buckets = Array.from({ length: 8 }, (_, index): UpdateWeek => {
+      const start = new Date(monday)
+      start.setDate(start.getDate() - (7 - index) * 7)
+      const end = new Date(start)
+      end.setDate(end.getDate() + 6)
+      return { start, label: dateFormat.formatRange(start, end), papers: [] }
+    })
     for (const paper of [...research, ...submitted, ...published]) {
       const date = parsePaperDate(paper.last_updated)
       if (!date) continue
-      const weeksAgo = Math.round(daysBetween(startOfWeek(date), currentWeek) / 7)
-      const index = 7 - weeksAgo
-      if (index >= 0 && index < buckets.length) buckets[index] = (buckets[index] ?? 0) + 1
+      const weeksAgo = Math.round(daysBetween(startOfWeek(date), monday) / 7)
+      buckets[7 - weeksAgo]?.papers.push(paper)
     }
     return buckets
-  }, [published, research, submitted])
+  }, [currentMonday, locale, published, research, submitted])
 
   const digestPapers = useMemo(() => [...research, ...submitted], [research, submitted])
   const paperTotal = research.length + submitted.length + published.length
-  const hasThisWeekUpdate = useMemo(() => {
-    const currentWeek = startOfWeek(new Date())
-    return [...research, ...submitted, ...published].some((paper) => {
-      const date = parsePaperDate(paper.last_updated)
-      return date !== null && daysBetween(startOfWeek(date), currentWeek) === 0
-    })
-  }, [published, research, submitted])
 
-  const runDigest = () => {
-    document.querySelector<HTMLElement>(".wb-main")?.scrollTo({ top: 0, behavior: "smooth" })
-    // The header owns the registered run; this quick entry only jumps and calls.
-    const header = document.querySelector<HTMLButtonElement>(".wb-overview-actionbar .wb-btn")
-    header?.click()
+  const groups = {
+    all: { title: t("overviewPaperMix"), papers: [...digestPapers, ...published] },
+    active: { title: t("digestStatPapers"), papers: digestPapers },
+    due: { title: t("overviewDueSoon"), papers: dueSoon },
+    overdue: { title: t("overviewOverdue"), papers: overdueItems },
+    priority: { title: t("overviewPriority"), papers: priorityProjects },
+    nearDone: { title: t("overviewNearDone") + " · ≥80%", papers: progressBuckets.nearDone },
+    midway: { title: t("overviewMidway") + " · 40–79%", papers: progressBuckets.midway },
+    early: { title: t("overviewEarly") + " · <40%", papers: progressBuckets.early },
+    trend: {
+      title: t("overviewTrend"),
+      papers: [...weeklyUpdates].reverse().flatMap((week) => week.papers),
+    },
+  }
+  const selectedWeek = typeof detail === "number" ? weeklyUpdates[detail] : undefined
+  const selected = selectedWeek
+    ? { title: t("overviewTrend") + " · " + selectedWeek.label, papers: selectedWeek.papers }
+    : typeof detail === "string"
+      ? groups[detail]
+      : null
+  const mix = [
+    {
+      label: t("researchCount"),
+      value: research.length,
+      color: CHART_COLORS.blue,
+      onClick: () => props.onNavigate("research"),
+    },
+    {
+      label: t("submittedCount"),
+      value: submitted.length,
+      color: CHART_COLORS.amber,
+      onClick: () => props.onNavigate("submitted"),
+    },
+    {
+      label: t("publishedCount"),
+      value: published.length,
+      color: CHART_COLORS.teal,
+      onClick: () => props.onNavigate("published"),
+    },
+  ]
+
+  const openManuscript = (paper: ResearchPaper) => {
+    if (props.onOpenPaper) props.onOpenPaper(paper.id)
+    else props.onNavigate(paper.kind)
   }
 
   return (
     <div className="wb-overview">
-      <section className="wb-ov-section">
+      <section className="wb-ov-section wb-brief">
         <SectionLabel>{t("overviewToday")}</SectionLabel>
         <DailyDigestCard
           papers={digestPapers}
@@ -171,50 +227,50 @@ export function Dashboard(props: {
           onConfigure={props.onConfigureAI}
           onAskAI={props.onAskAI}
           onOpenPaper={props.onOpenPaper}
+          onShowPapers={openDetail}
           hideAction
           onRegisterRun={props.onRegisterDigestRun}
           onStateChange={props.onDigestStateChange}
         />
       </section>
 
-      <section className="wb-ov-section">
+      <section className="wb-ov-section wb-summary">
         <SectionLabel>{t("overviewSummary")}</SectionLabel>
         <div className="wb-ov-metrics">
           <MetricCard
             label={t("workingPapers")}
+            badge={weeklyUpdates.at(-1)?.papers.some((paper) => paper.kind === "research") ? t("overviewThisWeek") : undefined}
             value={research.length}
             foot={t("overviewViewAll")}
-            badge={hasThisWeekUpdate ? t("overviewThisWeek") : undefined}
-            Icon={NotePencil}
             onClick={() => props.onNavigate("research")}
           />
           <MetricCard
             label={t("submissions")}
             value={submitted.length}
             foot={t("overviewViewAll")}
-            Icon={PaperPlaneTilt}
             onClick={() => props.onNavigate("submitted")}
           />
           <MetricCard
             label={t("publications")}
             value={published.length}
             foot={t("overviewViewAll")}
-            Icon={Books}
             onClick={() => props.onNavigate("published")}
           />
           <MetricCard
             label={t("averageProgress")}
-            value={`${avg}%`}
+            value={research.length ? `${avg}%` : "—"}
             foot={t("overviewBasedOnWorking").replace("{count}", String(research.length))}
-            Icon={ChartPieSlice}
             onClick={() => props.onNavigate("research")}
           />
           <MetricCard
             label={t("overviewDueSoon")}
-            value={dueSoon}
-            foot={dueSoon === 0 ? t("overviewNoneDueSoon") : t("overviewDueInDays").replace("{count}", String(dueSoon))}
-            Icon={CalendarBlank}
-            onClick={() => props.onNavigate("calendar")}
+            value={dueSoon.length}
+            foot={
+              dueSoon.length === 0
+                ? t("overviewNoneDueSoon")
+                : t("overviewDueInDays").replace("{count}", String(dueSoon.length))
+            }
+            onClick={() => openDetail("due")}
           />
           <MetricCard
             label={t("overviewOverdue")}
@@ -222,83 +278,140 @@ export function Dashboard(props: {
             foot={overdueItems[0]?.title ?? t("overviewNoneOverdue")}
             badge={overdueItems.length > 0 ? t("overviewNeedsAttention") : undefined}
             tone={overdueItems.length > 0 ? "warn" : undefined}
-            Icon={WarningCircle}
-            onClick={() => props.onNavigate("research")}
+            onClick={() => openDetail("overdue")}
           />
           <MetricCard
             label={t("overviewPriority")}
             value={priorityProjects.length}
             foot={priorityTag?.name ?? t("overviewNoPriorityTag")}
-            Icon={Star}
-            onClick={() => props.onNavigate("research")}
+            onClick={() => openDetail("priority")}
           />
           <MetricCard
             label={t("overviewTags")}
             value={props.tags?.length ?? 0}
             foot={t("overviewManageTags")}
-            Icon={Tag}
-            onClick={() => props.onOpenPreferences?.()}
+            onClick={props.onOpenPreferences}
           />
         </div>
       </section>
 
+      <section className="wb-ov-section wb-fusion-research">
+        <SectionLabel>{t("deskManuscripts")}</SectionLabel>
+        <ManuscriptDesk
+          research={research}
+          submitted={submitted}
+          published={published}
+          onOpen={openManuscript}
+          onList={props.onNavigate}
+        />
+        <SubmissionRegister papers={submitted} onList={props.onNavigate} onOpen={openManuscript} />
+      </section>
+
       <section className="wb-ov-section">
         <SectionLabel>{t("overviewInsights")}</SectionLabel>
-        <div className="wb-ov-charts">
-          <article className="wb-ov-card wb-ov-chart">
-            <ChartHead title={t("overviewPaperMix")} sub={t("overviewPaperMixDesc")} tag={t("overviewByStatus")} />
-            <div className="wb-ov-donut-body">
-              <Donut
-                segments={[
-                  { label: t("researchCount"), value: research.length, color: CHART_COLORS.blue },
-                  { label: t("submittedCount"), value: submitted.length, color: CHART_COLORS.amber },
-                  { label: t("publishedCount"), value: published.length, color: CHART_COLORS.teal },
-                ]}
-                center={paperTotal}
-                centerSub={t("overviewPapersUnit")}
-              />
-              <div className="wb-ov-legend">
-                {[
-                  { label: t("researchCount"), value: research.length, color: CHART_COLORS.blue },
-                  { label: t("submittedCount"), value: submitted.length, color: CHART_COLORS.amber },
-                  { label: t("publishedCount"), value: published.length, color: CHART_COLORS.teal },
-                ].map((entry) => (
-                  <div className="wb-ov-legend-row" key={entry.label}>
-                    <i style={{ background: entry.color }} />
+        <div className="wb-fusion-charts">
+          <article className="wb-fusion-chart">
+            <ChartHead
+              title={t("overviewPaperMix")}
+              sub={t("overviewPaperMixDesc")}
+              onClick={() => openDetail("all")}
+              value={
+                <>
+                  {paperTotal.toLocaleString(locale)}
+                  <small>{t(paperTotal === 1 ? "overviewPaperUnit" : "overviewPapersUnit")}</small>
+                </>
+              }
+            />
+            <div className="wb-mix-rows">
+              {mix.map((entry) => {
+                const share = paperTotal ? entry.value / paperTotal : 0
+                return (
+                  <button
+                    type="button"
+                    key={entry.label}
+                    className="wb-mix-row"
+                    onClick={entry.onClick}
+                  >
                     <span>{entry.label}</span>
-                    <b>{entry.value}</b>
-                    <em>{percent(entry.value, paperTotal)}</em>
-                  </div>
-                ))}
-              </div>
+                    <strong>{entry.value.toLocaleString(locale)}</strong>
+                    <span className="wb-mix-share">
+                      {paperTotal ? share.toLocaleString(locale, { style: "percent" }) : "—"}
+                    </span>
+                    <span className="wb-mix-track" aria-hidden="true">
+                      <span style={{ width: `${share * 100}%`, background: entry.color }} />
+                    </span>
+                  </button>
+                )
+              })}
             </div>
           </article>
 
-          <article className="wb-ov-card wb-ov-chart wb-ov-chart--wide">
+          <article className="wb-fusion-chart">
             <ChartHead
               title={t("overviewTrend")}
               sub={t("overviewTrendDesc")}
-              tag={t("overviewLast8Weeks")}
+              onClick={() => openDetail("trend")}
             />
-            <TrendChart values={weeklyUpdates} />
-            <p className="wb-ov-chart-foot">{t("overviewTrendNote")}</p>
+            <TrendChart weeks={weeklyUpdates} onWeek={openDetail} />
           </article>
 
-          <article className="wb-ov-card wb-ov-chart">
+          <article className="wb-fusion-chart">
             <ChartHead
               title={t("overviewProgressMix")}
               sub={t("overviewProgressMixDesc")}
-              tag={t("overviewWorkingTag").replace("{count}", String(research.length))}
+              onClick={() => props.onNavigate("research")}
+              value={
+                research.length ? (
+                  <>
+                    {avg}
+                    <small>%</small>
+                  </>
+                ) : (
+                  "—"
+                )
+              }
             />
-            <ProgressChart
-              avg={avg}
-              segments={[
-                { label: t("overviewNearDone"), value: progressBuckets.nearDone, color: CHART_COLORS.blue, note: "≥80%" },
-                { label: t("overviewMidway"), value: progressBuckets.midway, color: CHART_COLORS.teal, note: "40–79%" },
-                { label: t("overviewEarly"), value: progressBuckets.early, color: CHART_COLORS.warm, note: "<40%" },
-              ]}
-              total={research.length}
-            />
+            <button
+              type="button"
+              className="wb-progress-scale"
+              onClick={() => props.onNavigate("research")}
+              aria-label={t("overviewAvgProgress") + " · " + (research.length ? `${avg}%` : "—")}
+            >
+              <span className="wb-average-track" aria-hidden="true">
+                {research.length > 0 && <span style={{ width: `${avg}%` }} />}
+              </span>
+              <span className="wb-scale-limits" aria-hidden="true">
+                {[0, 40, 80, 100].map((point) => (
+                  <span key={point} style={{ left: `${point}%` }}>
+                    {point}%
+                  </span>
+                ))}
+              </span>
+            </button>
+            <div className="wb-bucket-rows">
+              {(
+                [
+                  ["nearDone", t("overviewNearDone"), "≥80%"],
+                  ["midway", t("overviewMidway"), "40–79%"],
+                  ["early", t("overviewEarly"), "<40%"],
+                ] as const
+              ).map(([key, label, range]) => {
+                const count = progressBuckets[key].length
+                return (
+                  <button
+                    type="button"
+                    className="wb-bucket-row"
+                    key={key}
+                    onClick={() => openDetail(key)}
+                  >
+                    <span>{label}</span>
+                    <span className="wb-bucket-range">{range}</span>
+                    <strong>{count.toLocaleString(locale)}</strong>
+                    <small>{t(count === 1 ? "overviewPaperUnit" : "overviewPapersUnit")}</small>
+                  </button>
+                )
+              })}
+            </div>
           </article>
         </div>
       </section>
@@ -329,41 +442,109 @@ export function Dashboard(props: {
             title={t("calendar")}
             desc={t("overviewQuickCalendarDesc")
               .replace("{overdue}", String(overdueItems.length))
-              .replace("{soon}", String(dueSoon))}
+              .replace("{soon}", String(dueSoon.length))}
             onClick={() => props.onNavigate("calendar")}
           />
           <QuickEntry
             Icon={Tag}
             title={t("overviewTags")}
             desc={t("overviewQuickTagsDesc").replace("{count}", String(props.tags?.length ?? 0))}
-            onClick={() => props.onOpenPreferences?.()}
+            onClick={props.onOpenPreferences}
           />
           <QuickEntry
             Icon={Star}
             title={t("overviewPriority")}
-            desc={t("overviewQuickPriorityDesc").replace("{count}", String(priorityProjects.length))}
-            onClick={() => props.onNavigate("research")}
+            desc={t("overviewQuickPriorityDesc").replace(
+              "{count}",
+              String(priorityProjects.length),
+            )}
+            onClick={() => openDetail("priority")}
           />
           <QuickEntry
             Icon={Sparkle}
             title={t("overviewQuickDigest")}
             desc={t("overviewQuickDigestDesc")}
-            onClick={runDigest}
+            onClick={props.onRunDigest}
+            disabled={props.digestRunning}
           />
           <QuickEntry
             Icon={ListChecks}
             title={t("moduleTasks")}
             desc={t("overviewQuickTasksDesc")}
-            onClick={() => props.onOpenTasks?.()}
+            onClick={props.onOpenTasks}
           />
           <QuickEntry
             Icon={NewspaperClipping}
             title={t("reader")}
             desc={t("overviewQuickReaderDesc")}
-            onClick={() => props.onOpenReader?.()}
+            onClick={props.onOpenReader}
           />
         </div>
       </section>
+      <Dialog.Root
+        open={selected !== null}
+        onOpenChange={(open) => {
+          if (!open) setDetail(null)
+        }}
+      >
+        {selected && (
+          <Dialog.Portal>
+            <Dialog.Overlay className="dialog-overlay" />
+            <Dialog.Content
+              className="dialog-content wb-overview-detail"
+              aria-describedby={undefined}
+              onCloseAutoFocus={(event) => {
+                event.preventDefault()
+                if (opener.current?.isConnected) opener.current.focus()
+              }}
+            >
+              <div className="dialog-header">
+                <Dialog.Title>
+                  {selected.title} · {selected.papers.length}
+                </Dialog.Title>
+                <Dialog.Close className="wb-btn">{t("close")}</Dialog.Close>
+              </div>
+              {selected.papers.length === 0 ? (
+                <p role="status">{t("overviewNoMatchingPapers")}</p>
+              ) : (
+                <ul>
+                  {selected.papers.map((paper) => (
+                    <li key={paper.id}>
+                      <button
+                        type="button"
+                        disabled={!props.onOpenPaper}
+                        onClick={() => {
+                          setDetail(null)
+                          props.onOpenPaper?.(paper.id)
+                        }}
+                      >
+                        <strong>{paper.title || t("untitled")}</strong>
+                        <span>
+                          {t(
+                            paper.kind === "research"
+                              ? "researchCount"
+                              : paper.kind === "submitted"
+                                ? "submittedCount"
+                                : "publishedCount",
+                          )}
+                          {" · "}
+                          {detail === "trend" || typeof detail === "number"
+                            ? paper.last_updated.slice(0, 10)
+                            : detail === "due" || detail === "overdue"
+                              ? paper.deadline
+                              : paper.kind === "research"
+                                ? computeProgress(paper.stages) + "%"
+                                : paper.journal || paper.current_journal || "—"}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Dialog.Content>
+          </Dialog.Portal>
+        )}
+      </Dialog.Root>
       <div className="wb-ov-footnote">
         <Brain size={13} aria-hidden="true" />
         {t("overviewPrivacyNote")}
@@ -374,9 +555,7 @@ export function Dashboard(props: {
 
 function SectionLabel(props: { children: string }) {
   return (
-    <div className="wb-ov-section-label">
-      <span>{props.children}</span>
-    </div>
+    <h2 className="wb-ov-section-label"><span>{props.children}</span></h2>
   )
 }
 
@@ -386,13 +565,14 @@ function MetricCard(props: {
   foot: string
   badge?: string
   tone?: "warn"
-  Icon: typeof NotePencil
-  onClick: () => void
+  onClick?: () => void
+  disabled?: boolean
 }) {
   return (
     <button
       type="button"
       className={`wb-ov-card wb-ov-metric ${props.tone ? "wb-ov-metric--warn" : ""}`}
+      disabled={!props.onClick || props.disabled}
       onClick={props.onClick}
     >
       <div className="wb-ov-metric-top">
@@ -404,212 +584,65 @@ function MetricCard(props: {
         <span>{props.foot}</span>
         <span className="wb-ov-arrow">→</span>
       </div>
-      <props.Icon className="wb-ov-metric-ghost" size={54} weight="thin" aria-hidden="true" />
     </button>
   )
 }
 
-function ChartHead(props: { title: string; sub: string; tag: string }) {
+function ChartHead(props: { title: string; sub: string; onClick: () => void; value?: ReactNode }) {
   return (
-    <div className="wb-ov-chart-head">
-      <div>
-        <h2>{props.title}</h2>
-        <p>{props.sub}</p>
-      </div>
-      <span>{props.tag}</span>
-    </div>
+    <h3 className="wb-fusion-chart-head">
+      <button type="button" onClick={props.onClick}>
+        <span className="wb-chart-copy">
+          <span className="wb-chart-title">
+            {props.title}
+            <ArrowUpRight size={13} aria-hidden="true" />
+          </span>
+          <span className="wb-chart-sub">{props.sub}</span>
+        </span>
+        {props.value !== undefined && <span className="wb-chart-stat">{props.value}</span>}
+      </button>
+    </h3>
   )
 }
 
-function Donut(props: {
-  segments: Array<{ label: string; value: number; color: string }>
-  center: number
-  centerSub: string
-}) {
-  const total = props.segments.reduce((sum, segment) => sum + segment.value, 0)
-  const radius = 46
-  const circumference = 2 * Math.PI * radius
-  const arcs = props.segments.map((segment, index) => {
-    const before = props.segments
-      .slice(0, index)
-      .reduce((sum, previous) => sum + previous.value, 0)
-    const ratio = total > 0 ? segment.value / total : 0
-    return {
-      segment,
-      length: Math.max(ratio * circumference - 2, 0),
-      dashOffset: -(before / Math.max(total, 1)) * circumference,
-    }
+function TrendChart(props: { weeks: UpdateWeek[]; onWeek: (week: number) => void }) {
+  const { t, locale } = useTranslation()
+  const peak = Math.max(1, ...props.weeks.map((week) => week.papers.length))
+  const shortDate = new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric" })
+  const compactCount = new Intl.NumberFormat(locale, {
+    notation: "compact",
+    maximumFractionDigits: 1,
   })
   return (
-    <div className="wb-ov-donut">
-      <svg viewBox="0 0 120 120" role="img" aria-label={props.centerSub}>
-        <circle cx="60" cy="60" r={radius} fill="none" stroke="var(--border)" strokeWidth="14" />
-        {arcs.map((arc) => (
-          <circle
-            key={arc.segment.label}
-            cx="60"
-            cy="60"
-            r={radius}
-            fill="none"
-            stroke={arc.segment.color}
-            strokeWidth="14"
-            strokeDasharray={`${arc.length} ${circumference - arc.length}`}
-            strokeDashoffset={arc.dashOffset}
-            transform="rotate(-90 60 60)"
-          />
-        ))}
-      </svg>
-      <div className="wb-ov-donut-center">
-        <b>{props.center}</b>
-        <span>{props.centerSub}</span>
-      </div>
-    </div>
-  )
-}
-
-function TrendChart(props: { values: number[] }) {
-  const { t } = useTranslation()
-  const width = 340
-  const height = 168
-  const left = 24
-  const right = 316
-  const bottom = 128
-  const top = 20
-  const max = Math.max(1, ...props.values)
-  const points = props.values.map((value, index) => {
-    const x = left + (index * (right - left)) / Math.max(props.values.length - 1, 1)
-    const y = bottom - (value / max) * (bottom - top)
-    return { x, y, value }
-  })
-  const line = points.map((point) => `${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(" L ")
-  const area = `M ${left} ${bottom} L ${line} L ${right} ${bottom} Z`
-  const last = points[points.length - 1]
-  const currentWeek = startOfWeek(new Date())
-  const labels = [0, Math.floor(props.values.length / 2), props.values.length - 1]
-    .filter((value, index, array) => array.indexOf(value) === index)
-    .map((index) => {
-      const date = new Date(currentWeek)
-      date.setDate(date.getDate() - (props.values.length - 1 - index) * 7)
-      return { x: points[index]?.x ?? left, text: monthDay(date), index }
-    })
-  return (
-    <div className="wb-ov-line">
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={t("overviewTrend")}>
-        {[0, 1, 2, 3].map((line) => (
-          <line
-            key={line}
-            x1={left}
-            x2={right}
-            y1={top + ((bottom - top) / 3) * line}
-            y2={top + ((bottom - top) / 3) * line}
-            stroke="var(--border)"
-            strokeWidth="1"
-          />
-        ))}
-        <path d={area} fill={CHART_COLORS.blue} opacity=".08" />
-        <path
-          d={`M ${line}`}
-          fill="none"
-          stroke={CHART_COLORS.blue}
-          strokeWidth="1.8"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-        {points.slice(0, -1).map((point, index) => (
-          <circle
+    <div className="wb-weekly" role="group" aria-label={t("overviewTrend")}>
+      {props.weeks.map((week, index) => {
+        const value = week.papers.length
+        const current = index === props.weeks.length - 1
+        const unit = t(value === 1 ? "overviewPaperUnit" : "overviewPapersUnit")
+        const label = `${current ? t("overviewThisWeek") + " · " : ""}${week.label} · ${value.toLocaleString(locale)} ${unit}`
+        return (
+          <button
+            type="button"
+            className="wb-week"
             key={index}
-            cx={point.x}
-            cy={point.y}
-            r="2.6"
-            fill="var(--surface-raised)"
-            stroke={CHART_COLORS.blue}
-            strokeWidth="1.6"
+            data-current={current || undefined}
+            aria-label={label}
+            title={label}
+            onClick={() => props.onWeek(index)}
           >
-            <title>{`${labels.find((label) => label.index === index)?.text ?? ""} · ${point.value}`}</title>
-          </circle>
-        ))}
-        {last && (
-          <>
-            <circle cx={last.x} cy={last.y} r="4.2" fill={CHART_COLORS.blue} />
-            <circle cx={last.x} cy={last.y} r="8" fill="none" stroke={CHART_COLORS.blue} opacity=".25" />
-            <rect x={Math.min(last.x - 46, width - 48)} y={Math.max(last.y - 26, 2)} width="46" height="18" rx="6" fill="var(--accent-soft)" />
-            <text
-              x={Math.min(last.x - 23, width - 25)}
-              y={Math.max(last.y - 14, 14)}
-              textAnchor="middle"
-              fontSize="10"
-              fontWeight="600"
-              fill="var(--accent-strong)"
-            >
-              {`${t("overviewThisWeek")} ${last.value}`}
-            </text>
-          </>
-        )}
-        {labels.map((label) => (
-          <text key={label.index} x={label.x} y="148" textAnchor="middle" fontSize="9.5" fill="var(--text-tertiary)">
-            {label.text}
-          </text>
-        ))}
-      </svg>
-    </div>
-  )
-}
-
-function ProgressChart(props: {
-  avg: number
-  total: number
-  segments: Array<{ label: string; value: number; color: string; note: string }>
-}) {
-  const { t } = useTranslation()
-  const percentages = props.segments.map((segment) =>
-    props.total > 0 ? (segment.value / props.total) * 100 : 0,
-  )
-  const arcs = props.segments.map((segment, index) => ({
-    segment,
-    length: Math.max(percentages[index] ?? 0, 0),
-    offset: percentages.slice(0, index).reduce((sum, value) => sum + value, 0),
-  }))
-  return (
-    <div className="wb-ov-progress">
-      <div className="wb-ov-gauge">
-        <svg viewBox="0 0 140 84" role="img" aria-label={`${props.avg}%`}>
-          <path
-            d="M 20 70 A 50 50 0 0 1 120 70"
-            fill="none"
-            stroke="var(--border)"
-            strokeWidth="15"
-            pathLength="100"
-            strokeLinecap="round"
-          />
-          {arcs.map((arc) => (
-            <path
-              key={arc.segment.label}
-              d="M 20 70 A 50 50 0 0 1 120 70"
-              fill="none"
-              stroke={arc.segment.color}
-              strokeWidth="15"
-              pathLength="100"
-              strokeDasharray={`${Math.max(arc.length - 1.5, 0)} 100`}
-              strokeDashoffset={-arc.offset}
-              strokeLinecap="butt"
-            />
-          ))}
-        </svg>
-        <div className="wb-ov-gauge-center">
-          <b>{props.avg}%</b>
-          <span>{t("overviewAvgProgress")}</span>
-        </div>
-      </div>
-      <div className="wb-ov-legend">
-        {props.segments.map((segment) => (
-          <div className="wb-ov-legend-row" key={segment.label}>
-            <i style={{ background: segment.color }} />
-            <span>{segment.label}</span>
-            <b>{segment.value}</b>
-            <em>{segment.note}</em>
-          </div>
-        ))}
-      </div>
+            <span className="wb-week-plot" aria-hidden="true">
+              <span className="wb-week-bar" style={{ height: `${(value / peak) * 100}%` }}>
+                <span className="wb-week-count">
+                  {value < 1000 ? value : compactCount.format(value)}
+                </span>
+              </span>
+            </span>
+            <span className="wb-week-date" aria-hidden="true">
+              {current ? t("overviewThisWeek") : shortDate.format(week.start)}
+            </span>
+          </button>
+        )
+      })}
     </div>
   )
 }
@@ -618,10 +651,16 @@ function QuickEntry(props: {
   Icon: typeof NotePencil
   title: string
   desc: string
-  onClick: () => void
+  onClick?: () => void
+  disabled?: boolean
 }) {
   return (
-    <button type="button" className="wb-ov-card wb-ov-quick-card" onClick={props.onClick}>
+    <button
+      type="button"
+      className="wb-ov-card wb-ov-quick-card"
+      disabled={!props.onClick || props.disabled}
+      onClick={props.onClick}
+    >
       <span className="wb-ov-quick-icon">
         <props.Icon size={17} weight="regular" aria-hidden="true" />
       </span>

@@ -1,11 +1,11 @@
 import type { QueryClient } from "@tanstack/react-query"
 
 import { QUICK_TASK_QUERY_KEY, TASK_QUERY_KEY } from "../components/workbench/taskQueryKeys"
-import { confirmLibraryEpoch, getGeneration, invalidateOfflineCache } from "../offline/database"
+import { beginLibraryRefresh, confirmLibraryEpoch, getGeneration, type LibraryRefreshReason } from "../offline/database"
 
 // Restore/reconnect can have lost events in every domain, not just entries.
-export async function refreshLibraryBoundary(queryClient: QueryClient): Promise<string> {
-  const clearing = invalidateOfflineCache() // Fence old returns before awaiting.
+export async function refreshLibraryBoundary(queryClient: QueryClient, reason: LibraryRefreshReason = "restore"): Promise<string> {
+  const clearing = beginLibraryRefresh(reason) // Fence old returns before awaiting.
   const generation = getGeneration()
   await queryClient.cancelQueries()
   await clearing
@@ -20,7 +20,7 @@ export async function refreshLibraryBoundary(queryClient: QueryClient): Promise<
 export function listenLibraryEvents(
   source: EventSource,
   queryClient: QueryClient,
-  boundary: () => void,
+  boundary: (reason: LibraryRefreshReason) => void,
   setSSEState: (state: "live" | "reconnecting") => void,
 ): () => void {
   let hasOpened = false
@@ -42,7 +42,7 @@ export function listenLibraryEvents(
     schedule(["entries"]); schedule(["entry"]); schedule(["subscriptions"])
   }
   for (const name of ["feed.updated", "entry.updated", "entry.state", "entry.bulk_state", "job.succeeded"]) on(name, refresh)
-  on("library.restored", boundary)
+  on("library.restored", () => boundary("restore"))
   on("research.updated", () => {
     schedule(["research"])
     schedule(["research-tags"])
@@ -64,7 +64,7 @@ export function listenLibraryEvents(
   on("ai.chat", aiRefresh)
   on("open", () => {
     setSSEState("live")
-    if (hasOpened) boundary()
+    if (hasOpened) boundary("reconnect")
     hasOpened = true
   })
   on("error", () => {

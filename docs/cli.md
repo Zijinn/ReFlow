@@ -129,7 +129,7 @@ calls. A row that names several verbs groups commands that share one flag set.
 | `feed add <feed-url> [--folder --title]` | `POST /feeds`, then `GET /subscriptions` | fetches and parses the address before it answers; see Subscriptions and folders |
 | `feed discover <page-url>` | `POST /feeds/discover` | the feed URLs one page publishes |
 | `feed set <id> --set f=v…` | `PATCH /feeds/{id}`, then `GET /feeds/{id}` | the 7 writable subscription fields, `url` not among them |
-| `feed delete <id>` | `DELETE /feeds/{id}` | needs `--yes`, and the feed's articles leave with it |
+| `feed delete <id>` | `DELETE /feeds/{id}` | requires `--yes`; keeps existing articles and reading history |
 | `feed refresh <id>` | `POST /feeds/{id}/refresh` | 202 with a job; 409 `refresh_pending` if one is already queued |
 | `folder list` | `GET /folders` | the ids `--folder` and `folder_id=` expect |
 | `folder add <name> [--parent]` | `POST /folders` | an ensure: same name under the same parent answers the same id |
@@ -274,17 +274,13 @@ enums are the server's check, not the CLI's, so a wrong `view_mode` is exit 3 ca
 list the handler wanted rather than a second copy of that list kept here where it can drift.
 
 `url` is deliberately not writable. The server never repoints a subscription at another
-address, so a feed whose address moved is `feed add` of the new one plus `feed delete` of
-the old — and because the delete below takes that feed's articles with it, changing an
-address is not a cheap rename: it costs whatever the old one had collected.
+address. To follow a new address, add it with `feed add` and unsubscribe from the old one.
 
-**`feed delete` is the one command whose blast radius is wider than the row it names.** It
-removes the subscription, drops the feed row once nothing is subscribed to it — with the
-app's single default profile, always — and `entries.feed_id`, `entry_states` and
-`feed_tags` all `ON DELETE CASCADE` from that row. The articles the feed pulled in go with
-it, and so do their read and starred states. No API keeps them. When the goal is a quieter
-library rather than an erased one, `refresh_policy=never` or `hide_from_timeline=true` is
-the edit you meant; `--yes` on this command should be a decision, not a reflex.
+**Unsubscribing preserves reading history.** `feed delete <id> --yes` stops updates and removes the
+source from the active subscription list and OPML exports. Previously received articles remain
+searchable, with their read state, stars and annotations. Subscribing to the same address again
+reactivates the original feed. To keep a source in the list while pausing its polling, set
+`refresh_policy=never`.
 
 **Folders are drawers, not containers.** `folder add` is an ensure rather than a blind
 insert: `POST /folders` looks for that name under that parent and answers with the folder it

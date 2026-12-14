@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: ReFlow API
-  version: 2.5.1
+  version: 2.6.0
   description: Versioned API shared by ReFlow desktop, PWA, and future mobile clients.
   license:
     name: GPL-3.0-only
@@ -151,7 +151,7 @@ paths:
       tags: [feeds]
       responses:
         "204":
-          description: Subscription removed. Orphan cleanup is asynchronous.
+          description: Subscription archived. Existing articles, reading states and annotations remain in the library.
         "404":
           $ref: "#/components/responses/Problem"
   /api/v1/feeds/{feedId}/refresh:
@@ -757,11 +757,13 @@ paths:
       tags: [backup]
       responses:
         "200":
-          description: Complete logical ReFlow backup.
+          description: Portable ReFlow JSON backup, up to 500 MiB.
           content:
             application/json:
               schema:
                 type: object
+        "413":
+          description: The portable export exceeds 500 MiB.
   /api/v1/restore:
     post:
       operationId: restoreBackup
@@ -775,6 +777,8 @@ paths:
       responses:
         "200":
           description: Backup restored transactionally.
+        "413":
+          description: The backup file exceeds 500 MiB.
         "422":
           $ref: "#/components/responses/Problem"
   /api/v1/devices/pair:
@@ -1441,6 +1445,65 @@ paths:
                 $ref: "#/components/schemas/AIChatSession"
         "404":
           $ref: "#/components/responses/Problem"
+  /api/v1/research/records:
+    get:
+      summary: List research records in reverse chronological order
+      responses:
+        '200': {description: Research records}
+    post:
+      summary: Add a research record
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, kind]
+              properties:
+                title: {type: string}
+                kind: {type: string, enum: [source, idea, version, submission, review]}
+                paper_id: {type: string, description: Required except for standalone ideas}
+                entry_id: {type: string}
+                body: {type: string}
+                reference: {type: string}
+      responses:
+        '201': {description: Created record}
+        '400': {description: Invalid record}
+  /api/v1/research/records/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    delete:
+      summary: Move a record to local trash
+      responses:
+        '204': {description: Moved}
+  /api/v1/research/trash:
+    get:
+      summary: List local recoverable objects
+      responses:
+        '200': {description: Recovery metadata}
+  /api/v1/research/trash/{id}/restore:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Recover a deleted object without overwriting existing rows
+      responses:
+        '204': {description: Recovered}
+        '409': {description: Recovery conflict}
+  /api/v1/research/trash/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    delete:
+      summary: Permanently discard a locally deleted object
+      responses:
+        '204': {description: Discarded}
+  /api/v1/sync/accounts/{accountId}/differences:
+    parameters:
+      - {name: accountId, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Preview local-only, remote-only and changed record counts
+      responses:
+        '200': {description: Snapshot differences}
+        '409': {description: Preview unavailable}
   /api/v1/research/papers:
     get:
       operationId: listResearchPapers

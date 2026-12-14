@@ -1326,8 +1326,10 @@ func TestOPMLImportSendsTheDocumentVerbatim(t *testing.T) {
 	}
 
 	// A path that does not resolve is the caller's typo: exit 2, no request.
-	code, body, _ = runCLI(t, base, "opml", "import", "--file", filepath.Join(t.TempDir(), "gone.opml"))
-	if code != ExitUsage || !strings.Contains(messageOf(t, body), "no such file") {
+	missing := filepath.Join(t.TempDir(), "gone.opml")
+	calls := len(fake.seen())
+	code, body, _ = runCLI(t, base, "opml", "import", "--file", missing)
+	if code != ExitUsage || !strings.Contains(messageOf(t, body), missing) || len(fake.seen()) != calls {
 		t.Fatalf("a missing file should be usage, got %d: %v", code, body)
 	}
 }

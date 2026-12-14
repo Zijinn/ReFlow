@@ -51,6 +51,9 @@ Represents a fetched source independent of personal organization.
 
 ### subscriptions
 
+Unsubscribing archives the subscription. Its entry-state rows retain the articles visible to that profile at the time of unsubscribe, including their notes and search index. Archived subscriptions do not refresh or appear in OPML; an explicit resubscribe reactivates the same feed.
+
+
 Represents the profile's relationship to a feed.
 
 - `id`

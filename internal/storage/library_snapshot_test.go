@@ -357,7 +357,7 @@ func TestLibrarySnapshotRoundTripsTaskBoard(t *testing.T) {
 	if window == nil || window.StartDate != "2026-10-12" || window.DueDate != "2026-11-07" {
 		t.Fatalf("snapshot restore lost the placement's dates: %+v", card.Assignments)
 	}
-	if restored.Stats.Active != 1 || restored.Stats.Slots != 2 || restored.Stats.SlotsClosed != 1 {
+	if restored.Stats != before.Stats || restored.Stats.Slots != 2 || restored.Stats.SlotsClosed != 1 {
 		t.Fatalf("snapshot restore changed the derived counts: %+v", restored.Stats)
 	}
 	if !restored.Layers[0].Unlocked || !restored.Layers[1].Unlocked {

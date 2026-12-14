@@ -40,6 +40,7 @@ func main() {
 	}
 
 	api := httpapi.New(db, logger, cfg.WebDir)
+	go storage.RunDailyBackups(ctx, db, cfg.DBPath, logger)
 	api.ConfigureSync(box)
 	api.ConfigureAI(box)
 	api.SetRSSHubBase(cfg.RSSHubBase)

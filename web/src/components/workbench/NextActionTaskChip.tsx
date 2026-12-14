@@ -25,7 +25,7 @@ export function NextActionTaskChip(props: {
             ? t("workbenchOfflineHint")
             : `${t("nextActionAddTask")} · ${paper.next_action}`
       }
-      disabled={linked || offline || pending}
+      disabled={!linked && (offline || pending)}
       onClick={() => onAdd(paper)}
     >
       {linked ? (

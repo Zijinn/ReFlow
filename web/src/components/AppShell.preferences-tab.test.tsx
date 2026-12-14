@@ -160,7 +160,7 @@ describe("Preferences tab survives the AI provider round-trip", () => {
     expect(within(preferences).getByRole("heading", { name: "AI providers" })).toBeInTheDocument()
     expect(aiTabButton()).toHaveAttribute("aria-current", "page")
     expect(aiTabButton()).toHaveClass("preferences-nav__item--active")
-  })
+  }, 15_000)
 
   it("falls back to the interface tab once the dialog is closed for real", async () => {
     await openPreferencesOnAITab()

@@ -595,6 +595,9 @@ func DeleteResearchPaper(ctx context.Context, db *sql.DB, profileID, id string) 
 		return fmt.Errorf("begin research delete: %w", err)
 	}
 	defer tx.Rollback()
+	if err := archiveDeleted(ctx, tx, profileID, "research_papers", id); err != nil {
+		return err
+	}
 	result, err := tx.ExecContext(ctx, "DELETE FROM research_papers WHERE profile_id = ? AND id = ?", profileID, id)
 	if err != nil {
 		return fmt.Errorf("delete research paper: %w", err)

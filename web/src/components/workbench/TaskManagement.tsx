@@ -10,6 +10,7 @@ import { TaskTimeline } from "./TaskTimeline"
 import { TASK_VIEWS } from "./taskViews"
 
 export function TaskManagement(props: {
+  onOpenPaper?: (id: string) => void
   offline?: boolean
   focus?: TaskFocus | null
   onFocusConsumed?: () => void
@@ -37,6 +38,7 @@ export function TaskManagement(props: {
       </nav>
       {view === "quick" && (
         <QuickTasks
+          onOpenPaper={props.onOpenPaper}
           offline={props.offline}
           onOpenTimeline={() => setView("timeline")}
           focus={props.focus}

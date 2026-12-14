@@ -1141,8 +1141,9 @@ export function MenuSelect(props: {
   )
 }
 
-// 空状态：插画圆点 + 标题 + 提示 + 可选 CTA，区分“搜不到”与“零数据”。
+// Reuse the view's icon when it has one.
 export function EmptyState(props: {
+  icon?: ReactNode
   title: string
   hint?: string
   actionLabel?: string
@@ -1151,7 +1152,7 @@ export function EmptyState(props: {
 }) {
   return (
     <div className="wb-empty-state">
-      <span className="wb-empty-orb" aria-hidden="true" />
+      {props.icon ?? <span className="wb-empty-orb" aria-hidden="true" />}
       <div className="wb-empty-title">{props.title}</div>
       {props.hint && <div className="wb-empty-hint">{props.hint}</div>}
       {props.actionLabel && props.onAction && (

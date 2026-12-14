@@ -1,0 +1,720 @@
+/* Shared typography and responsive layouts for the reader and workbench. */
+:root[data-theme] {
+  --journal-rule: color-mix(in srgb, var(--lg-ink) 16%, transparent);
+  --journal-tint: color-mix(in srgb, var(--lg-ink) 5%, var(--lg-paper));
+  --journal-gutter: clamp(16px, 2vw, 28px);
+}
+
+/* Echo the overview masthead without changing the user's reading typeface. */
+.wb-shell .wb-main:not([data-wb-tab="dashboard"]) .wb-header {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin-bottom: 18px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--journal-rule);
+}
+.wb-main .wb-header .wb-eyebrow {
+  display: none;
+}
+.wb-main:not([data-wb-tab="dashboard"]) .wb-header h1,
+.timeline .library-page-header .pane-header__titles h1 {
+  font: 500 clamp(28px, 2.3vw, 38px)/1.25 var(--font-ui);
+  letter-spacing: 0.015em;
+  margin: 4px 0;
+}
+.wb-header .wb-date-link,
+.wb-header .wb-status-item {
+  background: transparent;
+  color: var(--lg-ink);
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.wb-header .wb-date-link {
+  font-size: 13px;
+  padding: 10px;
+}
+.wb-header .wb-status-bar {
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.wb-header .wb-status-item {
+  padding: 8px clamp(10px, 1.1vw, 18px);
+  align-items: center;
+  gap: 8px;
+  border-bottom: 2px solid transparent;
+}
+.wb-header .wb-status-item strong {
+  font-size: 27px;
+  font-weight: 500;
+}
+.wb-header .wb-status-item span {
+  color: var(--lg-quiet);
+}
+.wb-header :is(.wb-status-item, .wb-date-link):hover,
+.wb-header .wb-status-item[aria-current] {
+  background: var(--journal-tint);
+}
+.wb-header .wb-status-item[aria-current] {
+  border-color: var(--lg-ink);
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+.wb-header .wb-status-item[aria-current] span {
+  color: inherit;
+  font-weight: 600;
+}
+
+/* Manuscript register: keep editable rows on a single sheet. */
+:root[data-theme] .wb-main .wb-toolbar {
+  background: var(--lg-frost);
+  border-color: var(--lg-line);
+  box-shadow: inset 0 1px var(--lg-glint);
+  gap: 8px;
+}
+.wb-main .wb-table-wrap .wb-table {
+  border-spacing: 0;
+}
+:root[data-theme] .wb-table-wrap .wb-table thead th {
+  background: var(--journal-tint);
+  color: var(--lg-ink);
+  font-weight: 600;
+}
+:root[data-theme] .wb-main .wb-table tbody tr.wb-row > td {
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--lg-line);
+  background: transparent;
+  padding-block: 15px;
+}
+:root[data-theme] .wb-main .wb-table tbody tr.wb-row:is(:hover, :focus-within) > td {
+  background: var(--journal-tint);
+}
+.wb-main .wb-table .wb-cell-title .wb-editable {
+  font: 600 15px/1.5 var(--font-ui);
+  overflow-wrap: anywhere;
+}
+.wb-main .wb-table .wb-code,
+.wb-main .wb-table .wb-progress-text {
+  color: var(--lg-ink);
+  font-variant-numeric: tabular-nums;
+}
+.wb-main .wb-table .wb-stage-tick {
+  border-radius: 2px;
+  height: 7px;
+}
+.wb-main .wb-table .wb-stage-tick-fill {
+  background: var(--lg-ink);
+}
+.wb-main .wb-table .wb-stage-cell:not(:hover, :focus-visible, .wb-stage-cell--open) {
+  box-shadow: none;
+  background: transparent;
+  border-color: transparent;
+}
+.wb-main .wb-table .wb-row-detail > td {
+  padding: var(--journal-gutter);
+}
+
+/* Use the actual table width: a docked AI panel can also narrow the register. */
+@container wbtable (max-width: 1350px) {
+  .wb-table--research .wb-col-note {
+    width: 0;
+    padding-inline: 0;
+    visibility: hidden;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}
+@container wbtable (max-width: 810px) {
+  .wb-table--research .wb-col-priority {
+    width: 0;
+    padding-inline: 0;
+    visibility: hidden;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}
+@container wbtable (max-width: 720px) {
+  .wb-table-wrap .wb-table,
+  .wb-table-wrap .wb-table tbody,
+  .wb-table-wrap .wb-table tr:not(.wb-row),
+  .wb-table-wrap .wb-table tr:not(.wb-row) > td {
+    display: block;
+    width: 100%;
+  }
+  .wb-table-wrap .wb-table thead,
+  .wb-table-wrap
+    .wb-table
+    .wb-row
+    > td:not(
+      .wb-col-title,
+      .wb-col-stage,
+      .wb-col-deadline,
+      .wb-col-actions,
+      .wb-col-year,
+      .wb-col-status,
+      .wb-table--published .wb-col-text
+    ) {
+    display: none;
+  }
+  .wb-table-wrap .wb-table .wb-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 13px 9px 10px;
+    gap: 6px 10px;
+    border-bottom: 1px solid var(--lg-line);
+  }
+  :root[data-theme] .wb-main .wb-table-wrap .wb-table tbody tr.wb-row > td {
+    width: auto;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    visibility: visible;
+    overflow: visible;
+    white-space: normal;
+    background: transparent;
+  }
+  .wb-table .wb-row > .wb-col-title {
+    grid-column: 1 / -1;
+    padding-inline-end: 2px;
+  }
+  .wb-table .wb-row .wb-col-actions {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .wb-table .wb-row .wb-col-actions > * {
+    margin: 0;
+    min-height: 36px;
+  }
+  .wb-table .wb-row .wb-col-actions {
+    grid-column: 1 / -1;
+  }
+  .wb-table-wrap .wb-table .wb-col-deadline .wb-date-btn {
+    min-width: 104px;
+    white-space: nowrap;
+    margin: 0;
+  }
+  .wb-table--published .wb-row .wb-col-year {
+    justify-self: start;
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .wb-table .wb-col-year .wb-badge .wb-editable {
+    white-space: nowrap;
+    overflow-wrap: normal;
+    min-width: 4ch;
+  }
+  .wb-table--published .wb-row .wb-col-text {
+    grid-row: 2;
+    grid-column: 1;
+    color: var(--lg-ink);
+  }
+  .wb-table .wb-row .wb-stage-cell-caret {
+    display: inline;
+  }
+  .wb-table .wb-row .wb-stage-cell-current {
+    display: block;
+  }
+  .wb-main .wb-table .wb-row-detail > td {
+    padding: 12px 6px;
+  }
+  .wb-main .wb-table-wrap .wb-row-detail {
+    overflow-x: auto;
+  }
+}
+@container wbtable (max-width: 320px) {
+  .wb-table--research .wb-row .wb-col-stage {
+    grid-column: 1 / -1;
+  }
+}
+
+/* A short ink rule is the shared section marker from the research overview. */
+:is(.wb-cal-head, .wb-tm-quick-head, .wb-tm-mind-top, .ai-setup) h2,
+.wb-tm .wb-tm-mind-pane-head,
+.preferences-main .preferences-header h2,
+.daily-signal .daily-signal__heading p,
+.wb-calendar .wb-daily__heading p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+:is(.wb-cal-head, .wb-tm-quick-head, .wb-tm-mind-top, .ai-setup) h2::before,
+.wb-tm .wb-tm-mind-pane-head::before,
+.preferences-main .preferences-header h2::before,
+.daily-signal .daily-signal__heading p::before,
+.wb-calendar .wb-daily__heading p::before {
+  content: "";
+  flex: none;
+  width: 16px;
+  height: 2px;
+  background: var(--lg-ink);
+}
+.wb-calendar .wb-cal-head h2,
+.wb-tm :is(.wb-tm-quick-head, .wb-tm-mind-top) h2 {
+  font: 600 20px/1.4 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.wb-calendar .wb-daily .wb-daily__icon,
+.daily-signal .daily-signal__icon {
+  display: none;
+}
+.wb-calendar .wb-daily .wb-daily__heading h2,
+.daily-signal .daily-signal__heading h2 {
+  margin-top: 6px;
+  font: 500 clamp(18px, 1.5vw, 24px)/1.4 var(--font-ui);
+  text-wrap: pretty;
+}
+.wb-calendar .wb-daily .wb-daily__heading p,
+.daily-signal .daily-signal__heading p {
+  color: var(--lg-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.wb-calendar .wb-daily .wb-daily__signal,
+.wb-calendar .wb-daily .wb-daily__plan {
+  min-height: 0;
+  padding: 18px var(--journal-gutter);
+}
+.wb-calendar .wb-daily {
+  --overview-rule: var(--journal-rule);
+  --overview-ink: var(--lg-ink);
+}
+.wb-calendar .wb-daily .wb-daily__plan-head,
+.wb-calendar .wb-daily .wb-daily__quiet {
+  padding-inline: 0;
+}
+.wb-calendar .wb-daily .wb-daily__quiet {
+  align-items: flex-start;
+  flex: none;
+}
+.wb-calendar .wb-daily .wb-daily__signal dl,
+.daily-signal dl {
+  border-color: var(--journal-rule);
+  font-variant-numeric: tabular-nums;
+}
+.wb-calendar .wb-daily .wb-daily__signal dd,
+.today-overview .daily-signal dd {
+  color: var(--lg-ink);
+  font: 500 24px/1.1 var(--font-ui);
+}
+.wb-calendar .wb-cal-weekday-row .wb-cal-weekday,
+.wb-calendar .wb-cal-day {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+:root[data-theme] .wb-calendar .wb-cal-cell--today {
+  box-shadow: inset 0 2px var(--lg-ink);
+  background-color: var(--journal-tint);
+}
+.wb-calendar .wb-cal-day.wb-cal-day--today {
+  background: var(--lg-button);
+  color: white;
+}
+.wb-calendar .wb-cal-cell .wb-cal-event {
+  border-inline-start: 2px solid currentColor;
+  border-radius: 4px;
+}
+.wb-tm .wb-tm-mind-pane-head {
+  justify-content: flex-start;
+  color: var(--lg-ink);
+  padding-block: 12px;
+}
+.wb-tm .wb-tm-mind-pane-head > small {
+  margin-inline-start: auto;
+}
+.wb-tm .wb-tm-mind-textarea {
+  line-height: 1.85;
+  padding: 18px;
+}
+.wb-tm .wb-tm-mind-node {
+  box-shadow: none;
+  border-radius: 8px;
+}
+.wb-tm .wb-tm-quick-add {
+  padding: 12px;
+  gap: 10px;
+}
+.wb-tm .wb-tm-tl-stat {
+  padding: 14px 16px;
+  gap: 6px;
+  border-color: var(--lg-line);
+}
+.wb-tm .wb-tm-tl-stat b,
+.wb-tm .wb-task-stat-number {
+  font-size: 26px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.wb-tm .wb-tm-tl-stat:not(.wb-tm-tl-stat--warn, .wb-tm-tl-stat--done) b,
+.wb-tm .wb-task-stat:not(.wb-task-stat--warning, .wb-task-stat--green) .wb-task-stat-number {
+  color: var(--lg-ink);
+}
+.wb-tm .wb-tm-tl-header,
+.wb-tm .wb-tm-quick-table-head,
+.wb-tm .wb-task-table-head {
+  color: var(--lg-ink);
+  background: var(--journal-tint);
+}
+.wb-tm .wb-tm-tl-empty {
+  padding: 32px 12px;
+}
+.wb-tm .wb-empty-state {
+  margin-top: 12px;
+  padding: clamp(28px, 6vh, 62px) 18px;
+  gap: 10px;
+  background: var(--lg-sheet);
+  border: 1px solid var(--lg-line);
+  border-radius: 17px;
+}
+.wb-tm .wb-empty-title,
+.timeline .timeline__empty h2 {
+  font: 500 21px/1.4 var(--font-ui);
+  text-wrap: balance;
+}
+.wb-tm .wb-empty-hint,
+.timeline .timeline__empty p {
+  font-size: 14px;
+  color: var(--lg-quiet);
+  text-wrap: pretty;
+}
+.wb-empty-state > svg,
+.timeline__empty > svg {
+  width: 38px;
+  height: 38px;
+  margin-bottom: 6px;
+  color: var(--lg-ink);
+}
+
+/* Reading list, source activity and article navigation. */
+.timeline .library-page-header {
+  min-height: 68px;
+  padding-block: 14px 10px;
+  margin-inline: var(--journal-gutter);
+  padding-inline: 0;
+  border-bottom: 1px solid var(--journal-rule);
+}
+.timeline .timeline-filterbar {
+  padding: 12px var(--journal-gutter);
+}
+.timeline .today-overview {
+  margin: 0 var(--journal-gutter) 14px;
+  padding: 0;
+  gap: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr);
+}
+:root[data-theme] .today-overview :is(.daily-signal, .source-overview) {
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+  background: transparent;
+}
+:root[data-theme] .today-overview .source-overview {
+  border-inline-start: 1px solid var(--lg-line);
+}
+.timeline .timeline-entry__feed,
+.reader-scroll .article-header__source-row {
+  color: var(--lg-ink);
+}
+.timeline .timeline-entry {
+  border-color: var(--lg-line);
+}
+.timeline .timeline-entry:is(:hover, :focus-within),
+.timeline .timeline-entry--selected {
+  background: var(--journal-tint);
+}
+.timeline .timeline-entry--selected {
+  box-shadow: inset 3px 0 var(--lg-ink);
+}
+.reader-scroll .article-header {
+  border-bottom: 1px solid var(--journal-rule);
+  padding-block-end: 20px;
+}
+.reader-inspector .reader-inspector__section {
+  border-color: var(--lg-line);
+}
+.timeline .timeline__empty {
+  align-items: center;
+  text-align: center;
+  padding-block: 24px clamp(20px, 7vh, 80px);
+}
+.timeline .timeline__empty > svg {
+  margin-bottom: 14px;
+}
+.app-shell--reader-open .timeline .library-page-header .pane-header__titles h1 {
+  font-size: 19px;
+}
+.app-shell--reader-open .timeline .library-page-header {
+  min-height: 48px;
+  padding-block: 6px;
+  margin-inline: 14px;
+}
+.app-shell--reader-open .timeline .timeline-filterbar {
+  padding: 6px 14px;
+}
+
+/* Preferences keep the close button in place, while long help text scrolls. */
+.preferences-dialog .preferences-main {
+  --prefs-inset: clamp(18px, 3vw, 34px);
+}
+.preferences-main .preferences-header {
+  padding: 18px var(--prefs-inset) 12px;
+  flex: none;
+  min-height: 0;
+  background: transparent;
+}
+.preferences-main .preferences-header h2 {
+  font: 500 25px/1.35 var(--font-ui);
+  margin: 0;
+}
+.preferences-main .preferences-scroll {
+  padding: 0 var(--prefs-inset) 22px;
+  scroll-padding-block: 12px;
+}
+.preferences-intro {
+  margin: 0 0 8px;
+  padding-bottom: 16px;
+  color: var(--lg-quiet);
+  font: 400 13px/1.65 var(--font-ui);
+  border-bottom: 1px solid var(--journal-rule);
+  overflow-wrap: anywhere;
+}
+.preferences-main .preferences-scroll .preference-section {
+  padding-inline: 0;
+}
+.preferences-main .preference-section h2 {
+  color: var(--lg-text);
+  font: 600 15px/1.45 var(--font-ui);
+}
+.preferences-main .preference-section :is(.text-input, .select-input) {
+  border-color: var(--lg-line);
+  background-color: var(--lg-paper);
+  box-shadow: inset 0 1px 2px var(--lg-shade);
+}
+.preferences-dialog .preferences-nav__item {
+  min-height: 39px;
+}
+.ai-workbench .ai-workbench__header {
+  border-color: var(--journal-rule);
+  padding-block: 18px;
+}
+.ai-workbench .ai-workbench__identity strong {
+  font: 600 18px/1.35 var(--font-ui);
+  color: var(--lg-text);
+}
+.ai-workbench .ai-workbench__identity small {
+  font-size: 12px;
+  color: var(--lg-quiet);
+}
+.ai-workbench .ai-setup {
+  padding: 22px 18px;
+}
+.ai-setup h2 {
+  margin: 0;
+  font: 600 17px/1.4 var(--font-ui);
+}
+.ai-setup p {
+  margin: 12px 0 20px;
+  font-size: 14px;
+  color: var(--lg-quiet);
+  line-height: 1.75;
+}
+.ai-workbench .ai-chat__suggestions button {
+  background: var(--lg-frost);
+  box-shadow: none;
+  border-color: var(--lg-line);
+}
+.ai-workbench .ai-chat__suggestions button:hover {
+  color: var(--lg-ink);
+  background: var(--journal-tint);
+}
+.ai-workbench .ai-chat__message:not(.ai-chat__message--failed) strong {
+  color: var(--lg-ink);
+}
+.ai-workbench .ai-chat__composer {
+  border-color: var(--journal-rule);
+}
+:root[data-theme]
+  :is(.timeline, .ai-workbench, .preferences-main, .mobile-nav, .workspace-actions)
+  button:focus-visible {
+  outline: 2px solid var(--lg-ink);
+  outline-offset: 2px;
+}
+
+/* Place the gantt axis above the list when columns would force a horizontal scroll. */
+.wb-tm :is(.wb-task-table-scroll, .wb-tm-quick-table-scroll) {
+  container: task-list / inline-size;
+}
+.wb-tm :is(.wb-task-stats, .wb-task-layer, .wb-tm-quick-row) {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.wb-tm :is(.wb-task-layer, .wb-tm-quick-row, .wb-task-thread-head) {
+  border-top: 1px solid var(--lg-line);
+  padding-block: 12px;
+}
+.wb-tm .wb-task-thread-head,
+.wb-tm .wb-tm-quick-group-head {
+  padding-inline: 14px;
+}
+.wb-tm .wb-task-card {
+  border-color: var(--lg-line);
+  background: var(--lg-milk);
+  box-shadow: none;
+}
+.wb-tm .wb-tm-quick-row:is(:hover, :focus-within) {
+  background: var(--journal-tint);
+}
+@container task-list (max-width: 1040px) {
+  .wb-tm :is(.wb-task-table, .wb-tm-quick-table) {
+    min-width: 0;
+  }
+  .wb-tm :is(.wb-task-table-head, .wb-tm-quick-table-head) {
+    display: block;
+    padding-inline: 12px;
+  }
+  .wb-tm :is(.wb-task-table-head, .wb-tm-quick-table-head) > span {
+    display: none;
+  }
+  .wb-tm .wb-tm-quick-row {
+    grid-template-columns: 24px minmax(0, 1fr) 32px;
+    padding: 12px;
+    gap: 8px;
+  }
+  .wb-tm-quick-row > .wb-icon-btn {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .wb-tm-quick-row
+    > :is(.wb-tm-quick-tags, .wb-tm-quick-dates, .wb-tm-quick-notes, .wb-gantt-track) {
+    grid-column: 1 / -1;
+  }
+  .wb-tm .wb-task-layer {
+    padding-inline: 10px;
+  }
+  .wb-tm .wb-task-card {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 10px;
+  }
+  .wb-tm .wb-task-dates {
+    flex-wrap: wrap;
+  }
+  .wb-tm .wb-task-stats {
+    grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+    row-gap: 6px;
+  }
+  .wb-tm .wb-task-stat {
+    padding: 8px;
+  }
+}
+@media (max-width: 900px) {
+  .workspace-actions .workspace-switch {
+    color: var(--lg-ink);
+    padding-inline: 9px;
+    background: var(--journal-tint);
+    border: 1px solid var(--lg-line);
+    white-space: nowrap;
+  }
+  .mobile-nav .mobile-nav__item--active {
+    background: var(--lg-selected);
+    border-radius: 9px;
+    color: var(--lg-ink);
+  }
+  .wb-tm .wb-tm-tl-card[data-mode="week"] :is(.wb-tm-tl-header, .wb-tm-tl-row) {
+    grid-template-columns: clamp(88px, 27vw, 180px) minmax(0, 1fr);
+    min-width: 300px;
+  }
+  .wb-tm .wb-tm-tl-stat {
+    padding: 10px;
+  }
+  .wb-tm .wb-tm-quick-add > .wb-btn--primary {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 620px) {
+  .wb-shell .wb-main:not([data-wb-tab="dashboard"]) .wb-header {
+    flex-direction: row;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 12px;
+    padding-block: 10px;
+  }
+  .wb-main:not([data-wb-tab="dashboard"]) .wb-header h1,
+  .timeline .library-page-header .pane-header__titles h1 {
+    font-size: 23px;
+    margin: 0;
+  }
+  .wb-main .wb-header p {
+    display: none;
+  }
+  .wb-header .wb-status-bar {
+    width: 100%;
+  }
+  .wb-header .wb-status-item {
+    flex: 1;
+    min-width: 0;
+    justify-content: center;
+    padding: 8px 2px;
+    gap: 5px;
+    white-space: normal;
+  }
+  .wb-header .wb-status-item strong {
+    font-size: 21px;
+  }
+  .wb-main .wb-task-view-nav .wb-nav-item {
+    flex: 1 0 auto;
+    padding-inline: 4px;
+  }
+  .wb-main .wb-task-view-nav .wb-nav-item svg {
+    display: none;
+  }
+  .wb-calendar .wb-daily {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    margin-bottom: 14px;
+  }
+  :root[data-theme] .wb-calendar .wb-daily .wb-daily__plan {
+    border-inline-start: none;
+    border-top: 1px solid var(--lg-line);
+    padding: 6px var(--journal-gutter);
+  }
+  .wb-tm .wb-tm-tl-stat b {
+    font-size: 20px;
+  }
+  .wb-tm .wb-tm-tl-header-label,
+  .wb-tm .wb-tm-tl-label {
+    padding-inline: 5px;
+    overflow-wrap: anywhere;
+  }
+  .wb-tm .wb-tm-tl-day {
+    padding-inline: 0;
+  }
+  .preferences-main .preferences-header {
+    padding-block: 12px 8px;
+  }
+  .preferences-main .preferences-header h2 {
+    font-size: 21px;
+  }
+  .preferences-dialog .preferences-nav {
+    border-inline-end: 0;
+  }
+  .timeline .library-page-header {
+    min-height: 54px;
+  }
+  .timeline .timeline__empty {
+    padding-block: 15px 24px;
+  }
+}
+@media (max-width: 360px) {
+  .workspace-actions .workspace-switch span {
+    display: none;
+  }
+}

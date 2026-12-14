@@ -1,5 +1,6 @@
 import {
   ArrowsClockwise,
+  Books,
   CheckSquare,
   CircleNotch,
   Plus,
@@ -169,17 +170,34 @@ export function TimelinePane(props: TimelinePaneProps) {
         </div>
       ) : props.entries.length === 0 ? (
         <div className="timeline__empty">
-          <div className="empty-mark" aria-hidden="true">
-            <span />
-            <span />
-            <span />
-          </div>
-          <h2>{props.scope.kind === "unread" ? t("caughtUp") : t("readingTrailStarts")}</h2>
-          <p>{props.scope.kind === "unread" ? t("unreadWillAppear") : t("addFeedOrImport")}</p>
-          <button className="button button--primary" type="button" onClick={props.onAdd}>
-            <Plus />
-            {t("addFeed")}
-          </button>
+          {props.scope.kind === "saved" ? (
+            <>
+              <Star aria-hidden="true" weight="duotone" />
+              <h2>{t("savedEmpty")}</h2>
+              <p>{t("savedEmptyHint")}</p>
+              <button
+                className="button button--primary"
+                type="button"
+                onClick={() => props.onScopeChange({ kind: "all", title: "All feeds" })}
+              >
+                {t("browseAll")}
+              </button>
+            </>
+          ) : (
+            <>
+              {props.scope.kind === "unread" ? (
+                <CheckSquare aria-hidden="true" weight="duotone" />
+              ) : (
+                <Books aria-hidden="true" weight="duotone" />
+              )}
+              <h2>{props.scope.kind === "unread" ? t("caughtUp") : t("readingTrailStarts")}</h2>
+              <p>{props.scope.kind === "unread" ? t("unreadWillAppear") : t("addFeedOrImport")}</p>
+              <button className="button button--primary" type="button" onClick={props.onAdd}>
+                <Plus />
+                {t("addFeed")}
+              </button>
+            </>
+          )}
         </div>
       ) : (
         <div className="timeline-results">

@@ -81,6 +81,7 @@ function compareQuickTasks(left: QuickTask, right: QuickTask): number {
 }
 
 export function QuickTasks(props: {
+  onOpenPaper?: (id: string) => void
   offline?: boolean
   onOpenTimeline?: () => void
   focus?: TaskFocus | null
@@ -94,7 +95,8 @@ export function QuickTasks(props: {
   const [title, setTitle] = useState("")
   const [startDate, setStartDate] = useState("")
   const [dueDate, setDueDate] = useState("")
-  const [showCompleted, setShowCompleted] = useState(false)
+  const [showCompleted, setShowCompleted] = useState(props.focus?.kind === "quick")
+  const [finishedPaper, setFinishedPaper] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<string | null>(null)
   const [checkAnimation, setCheckAnimation] = useState<{
     id: string
@@ -375,6 +377,7 @@ export function QuickTasks(props: {
     }
     try {
       const updated = await updateQuickTask(task.id, { completed: next })
+      setFinishedPaper(next ? updated.paper_id : null)
       if (next) setShowCompleted(true)
       if (!reduced && before) {
         if (next) {
@@ -432,6 +435,7 @@ export function QuickTasks(props: {
   } else if (tasks.length === 0) {
     body = (
       <EmptyState
+        icon={<Lightning weight="duotone" aria-hidden="true" />}
         title={t("taskQuickEmptyTitle")}
         hint={t("taskQuickEmptyHint")}
         actionLabel={t("taskQuickAdd")}
@@ -477,6 +481,7 @@ export function QuickTasks(props: {
               <ul className="wb-tm-quick-list">
                 {group.tasks.map((task) => (
                   <QuickRow
+                    onOpenPaper={props.onOpenPaper}
                     key={task.id}
                     task={task}
                     window={gantt}
@@ -510,6 +515,7 @@ export function QuickTasks(props: {
                 <ul className="wb-tm-quick-list">
                   {completed.map((task) => (
                     <QuickRow
+                      onOpenPaper={props.onOpenPaper}
                       key={task.id}
                       task={task}
                       window={gantt}
@@ -535,6 +541,14 @@ export function QuickTasks(props: {
 
   return (
     <div className="wb-tm-quick">
+      {finishedPaper && props.onOpenPaper && (
+        <div className="rf-followup" role="status">
+          <button className="wb-btn" onClick={() => props.onOpenPaper?.(finishedPaper)}>
+            {t("reviewNextAction")}
+          </button>
+          <button className="wb-btn" onClick={() => setFinishedPaper(null)}>{t("close")}</button>
+        </div>
+      )}
       <div className="wb-tm-quick-head">
         <div>
           <h2>{t("taskQuickTitle")}</h2>
@@ -832,6 +846,7 @@ function QuickTagEditor(props: { tags: string[]; onChange: (tags: string[]) => v
 }
 
 function QuickRow(props: {
+  onOpenPaper?: (id: string) => void
   task: QuickTask
   window: ReturnType<typeof useGanttWindow>
   onUpdate: (id: string, patch: Parameters<typeof updateQuickTask>[1]) => void
@@ -871,6 +886,11 @@ function QuickRow(props: {
           placeholder={t("taskQuickPlaceholder")}
           onCommit={(value) => onUpdate(task.id, { title: value })}
         />
+        {task.paper_id && props.onOpenPaper && (
+          <button className="rf-link" type="button" onClick={() => props.onOpenPaper?.(task.paper_id!)}>
+            {t("sourceManuscript")} ↗
+          </button>
+        )}
       </div>
       <QuickTagEditor tags={task.tags} onChange={(tags) => onUpdate(task.id, { tags })} />
       <div className="wb-tm-quick-dates" data-urgency={urgency ?? undefined}>

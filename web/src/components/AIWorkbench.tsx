@@ -58,6 +58,7 @@ interface AIWorkbenchProps {
    */
   contextTotal?: number
   initialMode?: AIOperation | "chat"
+  initialMessage?: string
   onWidthChange: (width: number) => void
   onClose: () => void
   onConfigure: () => void
@@ -78,6 +79,9 @@ const operations: Array<{ id: AIOperation; labelKey: string; icon: typeof Brain 
  * answerable from that envelope alone and promises no per-paper action.
  */
 const paperOpeners = [
+  { labelKey: "compareEvidence", promptKey: "compareEvidencePrompt" },
+  { labelKey: "contribution", promptKey: "contributionPrompt" },
+  { labelKey: "reviewer", promptKey: "reviewerPrompt" },
   { labelKey: "aiChatAskPush", promptKey: "aiChatAskPushPrompt" },
   { labelKey: "aiChatAskDeadlines", promptKey: "aiChatAskDeadlinesPrompt" },
   { labelKey: "aiChatAskIdle", promptKey: "aiChatAskIdlePrompt" },
@@ -145,7 +149,7 @@ export function AIWorkbench(props: AIWorkbenchProps) {
   const [pendingOperation, setPendingOperation] = useState<AIOperation | null>(null)
   const [jobFailure, setJobFailure] = useState<string | null>(null)
   const [sessionID, setSessionID] = useState("")
-  const [message, setMessage] = useState("")
+  const [message, setMessage] = useState(props.initialMessage ?? "")
   // Wall clock of the chat turn in flight. The backend never stores a pending
   // assistant row, so the in-flight line is measured here, from the click — the
   // only elapsed value that exists while the answer is still coming.
@@ -326,7 +330,7 @@ export function AIWorkbench(props: AIWorkbenchProps) {
     : articleMode
       ? t("askAboutArticle")
       : t("askAboutLatest")
-  const openers = paperMode ? paperOpeners : articleMode ? [] : libraryOpeners
+  const openers = paperMode ? paperOpeners : articleMode ? [{ labelKey: "closeRead", promptKey: "closeReadPrompt" }] : libraryOpeners
   const emptyLeadKey = paperMode
     ? "aiChatEmptyPapers"
     : articleMode
@@ -438,10 +442,14 @@ export function AIWorkbench(props: AIWorkbenchProps) {
           </button>
         </div>
         {!activeProfile ? (
-          <button className="button button--secondary" type="button" onClick={props.onConfigure}>
-            <Brain />
-            {t("configureAI")}
-          </button>
+          <section className="ai-setup">
+            <h2>{t("aiSetupTitle")}</h2>
+            <p>{t("aiSetupHint")}</p>
+            <button className="button button--primary" type="button" onClick={props.onConfigure}>
+              <Brain />
+              {t("configureAI")}
+            </button>
+          </section>
         ) : (
           <>
             <div className="ai-workbench__controls">

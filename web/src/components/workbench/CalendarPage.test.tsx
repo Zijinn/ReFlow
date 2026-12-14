@@ -208,7 +208,8 @@ describe("CalendarPage", () => {
     expect(document.querySelector(".wb-cal-event--overdue")?.getAttribute("title")).toContain(
       "2 d overdue",
     )
-    expect(screen.getByText("Due now")).toBeInTheDocument()
+    const month = screen.getByRole("group", { name: "March 2026" })
+    expect(within(month).getByText("Due now")).toBeInTheDocument()
     // A deadline further out than a week carries no urgency tint.
     expect(screen.getByText("Later").parentElement?.className).toBe("wb-cal-event")
   })
@@ -277,8 +278,13 @@ describe("CalendarPage", () => {
         onSelectPaper={onSelectPaper}
       />,
     )
-    fireEvent.click(screen.getByRole("button", { name: /Jump target/ }))
+    const month = screen.getByRole("group", { name: "March 2026" })
+    fireEvent.click(within(month).getByRole("button", { name: /Jump target/ }))
     expect(onSelectPaper).toHaveBeenCalledWith("s-jump")
+    const digest = screen.getByRole("region", { name: "Today's progress plan" })
+    fireEvent.click(within(digest).getByRole("button", { name: /Jump target/ }))
+    expect(onSelectPaper).toHaveBeenCalledTimes(2)
+    expect(onSelectPaper).toHaveBeenLastCalledWith("s-jump")
   })
 
   // 在研论文的截止日期与在投的同进一张网格：日历过去只喂在投那一列，所以在研设的
@@ -301,7 +307,8 @@ describe("CalendarPage", () => {
     )
     // r-2 没有日期、不进气泡，但顺位照样占一格：所以下一篇在研是 R003 而不是 R002。
     expect(codes).toEqual(["R001", "R003", "S001"])
-    fireEvent.click(screen.getByRole("button", { name: /Rewrite/ }))
+    const month = screen.getByRole("group", { name: "March 2026" })
+    fireEvent.click(within(month).getByRole("button", { name: /Rewrite/ }))
     expect(onSelectPaper).toHaveBeenCalledWith("r-3")
   })
 

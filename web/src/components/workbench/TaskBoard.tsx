@@ -10,6 +10,7 @@ import {
   DotsThree,
   FileText,
   Link,
+  ListChecks,
   LockSimple,
   LockSimpleOpen,
   Plus,
@@ -1176,6 +1177,7 @@ export function TaskBoard(props: {
   } else if (visible.length === 0 && archived.length === 0) {
     body = (
       <EmptyState
+        icon={<ListChecks weight="duotone" aria-hidden="true" />}
         title={t("taskEmptyTitle")}
         hint={t("taskEmptyHint")}
         actionLabel={t("taskNewThread")}

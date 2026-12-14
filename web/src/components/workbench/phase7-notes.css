@@ -22,13 +22,8 @@
   padding-left: calc(10px + 1px + var(--space-3));
 }
 
-/* ── 窄档让位：两张表各走一档，在研比在投多撑 600px ──────────────────────
-   在投留在 ≤1240 这一档：那张表比在研多一颗投稿次数、一颗状态和两颗日期，
-   备注一留下标题就被挤到 135px（实测容器 837），而它那一格本来也排在最右。
-   在研的备注不再在这一档让位——更新日期整列已经从表上拿掉，98px 直接还给标题，
-   而这一格用户要的是"就在行里读完整段"（行高不封顶，见 phase3-research.css）。
-   它真正撑不住的是 ≤640：那一档衬宽降到 6、拖拽柄 58、阶段 116、操作 114，
-   容器 575 时标题只剩 111px，所以让位线画在那儿。
+/* 窄屏优先保留论文标题和截止日期，备注仍可在展开行编辑。
+   在研表的标题还和「推任务」共用一格，需提前收起备注以免标题逐字换行。
    收法照抄 styles.css 容器档的配方：0 宽而不是 display:none，宽度还给唯一的
    弹性列；nowrap 保证 0 宽格子里不是一行一个字。
    组件给 textarea 写内联 height（scrollHeight 自动长高套路），并在内容盒排不出字时
@@ -54,7 +49,7 @@
     border-width: 0;
   }
 }
-@container wbtable (max-width: 640px) {
+@container wbtable (max-width: 1160px) {
   .wb-table--research .wb-col-notes,
   .wb-table--research th.wb-col-notes {
     width: 0;

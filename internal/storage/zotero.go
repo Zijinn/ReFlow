@@ -44,7 +44,7 @@ func GetZoteroEntry(ctx context.Context, db *sql.DB, profileID, entryID string) 
 		e.published_at, e.language, e.doi
 		FROM entries e
 		JOIN feeds f ON f.id = e.feed_id
-		JOIN subscriptions s ON s.feed_id = e.feed_id AND s.profile_id = ?
+		JOIN library_entry_memberships s ON s.entry_id = e.id AND s.profile_id = ?
 		LEFT JOIN entry_contents ec ON ec.entry_id = e.id
 		WHERE e.id = ?`, profileID, entryID).Scan(
 		&item.ID, &item.Title, &author, &item.Journal, &canonicalURL, &summary,

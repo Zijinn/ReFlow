@@ -453,7 +453,7 @@ export function TaskTimeline(props: { offline?: boolean; onNewQuick: () => void 
           </button>
         </div>
       ) : (
-        <div className="wb-tm-tl-card" style={{ "--tm-days": dayCount } as CSSProperties}>
+        <div className="wb-tm-tl-card" data-mode={mode} style={{ "--tm-days": dayCount } as CSSProperties}>
           <div className="wb-tm-tl-header">
             <div className="wb-tm-tl-header-label">{t("taskTimelineColumns")}</div>
             <div className="wb-tm-tl-header-days">
@@ -541,7 +541,7 @@ export function TaskTimeline(props: { offline?: boolean; onNewQuick: () => void 
 
 function TlStat(props: { label: string; value: number; tone?: "warn" | "done" }) {
   return (
-    <div className={`wb-tm-tl-stat ${props.tone ? `wb-tm-tl-stat--${props.tone}` : ""}`}>
+    <div className={`wb-tm-tl-stat ${props.value > 0 && props.tone ? `wb-tm-tl-stat--${props.tone}` : ""}`}>
       <b>{props.value}</b>
       <span>{props.label}</span>
     </div>

@@ -128,10 +128,14 @@ func (s *SyncService) runLibrarySync(
 			return SyncResult{Action: "conflict", LocalFingerprint: currentHash, RemoteFingerprint: remoteHash},
 				&syncadapter.Error{Code: "conflict", Err: errors.New("local library changed while reading the remote snapshot; run sync again")}
 		}
-		if err := storage.RestoreLibrarySnapshot(ctx, s.db, s.feeds.SanitizeSnapshot(remote)); err != nil {
+		restored := s.feeds.SanitizeSnapshot(storage.UpgradePortableDocument(remote))
+		localHash, err = storage.LibrarySnapshotFingerprint(restored)
+		if err != nil {
 			return SyncResult{}, err
 		}
-		localHash = remoteHash
+		if err := storage.RestoreLibrarySnapshot(ctx, s.db, restored); err != nil {
+			return SyncResult{}, err
+		}
 	case "noop":
 	default:
 		return SyncResult{}, fmt.Errorf("unsupported library sync action %q", action)

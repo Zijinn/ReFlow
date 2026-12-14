@@ -1,3 +1,4 @@
+import { usePaperFocus } from "./usePaperFocus"
 import * as Dialog from "@radix-ui/react-dialog"
 import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 
@@ -78,6 +79,8 @@ function mergeAIFill(base: ResearchPaperPatch, filled: AIMetadataFill): Research
 }
 
 export function PublishedPage(props: {
+  focusPaperID?: string | null
+  onFocusConsumed?: () => void
   papers: ResearchPaper[]
   crossrefEmail: string
   citationPendingID: string | null
@@ -97,7 +100,7 @@ export function PublishedPage(props: {
   const { t } = useTranslation()
   const [search, setSearch] = useState("")
   const [view, setView] = useState<"table" | "references">("table")
-  const [expandedID, setExpandedID] = useState<string | null>(null)
+  const { mountedFocus, expandedID, setExpandedID } = usePaperFocus(props.focusPaperID, props.onFocusConsumed)
   const [sortZh, setSortZh] = useState<ReferenceSort>("year-desc")
   const [sortEn, setSortEn] = useState<ReferenceSort>("year-desc")
   // null means "no local edits yet": the input mirrors the async prop until
@@ -228,7 +231,7 @@ export function PublishedPage(props: {
     const expanded = expandedID === paper.id
     return (
       <Fragment key={paper.id}>
-        <Row id={paper.id} onReorder={reorder} dataPaperID={paper.id}>
+        <Row id={paper.id} onReorder={reorder} dataPaperID={paper.id} className={mountedFocus === paper.id ? "wb-row--flash" : undefined}>
           <td className="wb-col-grip">
             <DragHandle />
             <span className="wb-code">{displayID("published", index)}</span>

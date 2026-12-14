@@ -475,10 +475,11 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-3);
-  flex: 1 1 200px;
+  flex: none;
+  width: 100%;
   min-width: 0;
   max-width: 320px;
-  min-height: var(--wb-field-h);
+  min-height: 40px;
   padding: 0 var(--space-6);
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-lg);

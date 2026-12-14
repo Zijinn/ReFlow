@@ -26,6 +26,7 @@ type BackupTable struct {
 	Name    string          `json:"name"`
 	Columns []string        `json:"columns"`
 	Rows    [][]BackupValue `json:"rows"`
+	source  *backupRowSection
 }
 
 type BackupValue struct {
@@ -45,6 +46,7 @@ var backupTables = []string{
 	"processed_mutations", "saved_filters", "preferences", "zotero_exports",
 	"research_papers", "research_tags", "research_paper_tags",
 	"task_threads", "task_layers", "task_items", "task_assignments", "task_steps", "quick_tasks",
+	"research_records",
 }
 
 // Device tokens, runtime jobs and sync credentials are not library content.
@@ -65,42 +67,15 @@ var restoreSkippedTables = map[string]struct{}{
 }
 
 func ExportBackup(ctx context.Context, db *sql.DB) (BackupDocument, error) {
-	// A single read transaction gives every table the same snapshot; without
-	// it, concurrent feed/job writes could leak dangling references into the
-	// backup.
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return BackupDocument{}, fmt.Errorf("begin backup snapshot: %w", err)
-	}
-	defer tx.Rollback()
-	document := BackupDocument{
-		Format: BackupFormat, Version: 1, CreatedAt: time.Now().UTC(),
-		Tables: make([]BackupTable, 0, len(backupTables)),
-	}
-	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(version), 0) FROM schema_migrations").Scan(&document.SchemaVersion); err != nil {
-		return BackupDocument{}, fmt.Errorf("read schema version: %w", err)
-	}
-	for _, tableName := range backupTables {
-		if _, skip := restoreSkippedTables[tableName]; skip {
-			continue
-		}
-		exists, err := tableExists(ctx, tx, tableName)
-		if err != nil {
-			return BackupDocument{}, err
-		}
-		if !exists {
-			continue
-		}
-		table, err := exportTable(ctx, tx, tableName)
-		if err != nil {
-			return BackupDocument{}, err
-		}
-		document.Tables = append(document.Tables, table)
-	}
-	if err := tx.Commit(); err != nil {
-		return BackupDocument{}, fmt.Errorf("commit backup snapshot: %w", err)
-	}
-	return document, nil
+	var document BackupDocument
+	err := walkBackup(ctx, db, func(header BackupDocument) error { document = header; return nil },
+		func(tx *sql.Tx, name string, cols []string) error {
+			t := BackupTable{Name: name, Columns: cols, Rows: make([][]BackupValue, 0)}
+			err := visitBackupRows(ctx, tx, name, cols, func(row []BackupValue) error { t.Rows = append(t.Rows, row); return nil })
+			document.Tables = append(document.Tables, t)
+			return err
+		})
+	return document, err
 }
 
 // reenableRestoreForeignKeys closes the connection instead of returning it to
@@ -122,7 +97,54 @@ func reenableRestoreForeignKeys(connection *sql.Conn) {
 	}
 }
 
+// UpgradePortableDocument translates only known portable layouts. Migrations
+// 25 and 26 added local runtime tables; 27 added one portable subscription flag.
+// The full table/column/row validation still runs before a restore can commit.
+func UpgradePortableDocument(document BackupDocument) BackupDocument {
+	if document.SchemaVersion >= 24 && document.SchemaVersion <= 27 {
+		if document.SchemaVersion < 27 {
+			document = upgradeSubscriptions(document)
+		}
+		document.Tables = append(append([]BackupTable(nil), document.Tables...), BackupTable{
+			Name: "research_records", Columns: []string{"id", "profile_id", "paper_id", "kind", "title", "body", "reference", "entry_id", "created_at"}, Rows: [][]BackupValue{},
+		})
+		document.SchemaVersion = 28
+	}
+	return document
+}
+
+func upgradeSubscriptions(document BackupDocument) BackupDocument {
+	if document.SchemaVersion < 24 || document.SchemaVersion > 26 {
+		return document
+	}
+	document.Tables = append([]BackupTable(nil), document.Tables...)
+	for i := range document.Tables {
+		t := &document.Tables[i]
+		if t.Name != "subscriptions" {
+			continue
+		}
+		t.Columns = append(append([]string(nil), t.Columns...), "is_archived")
+		if t.source != nil {
+			section := *t.source
+			section.addArchiveFlag = true
+			t.source = &section
+		}
+		rows := make([][]BackupValue, len(t.Rows))
+		for j, row := range t.Rows {
+			rows[j] = append(append([]BackupValue(nil), row...), BackupValue{Kind: "integer"})
+		}
+		t.Rows = rows
+	}
+	document.SchemaVersion = 27
+	return document
+}
+
 func RestoreBackup(ctx context.Context, db *sql.DB, document BackupDocument) error {
+	return RestoreBackupWithSanitizer(ctx, db, document, nil)
+}
+
+func RestoreBackupWithSanitizer(ctx context.Context, db *sql.DB, document BackupDocument, sanitize BackupSanitizer) error {
+	document = UpgradePortableDocument(document)
 	if document.Format != BackupFormat || document.Version != 1 {
 		return errors.New("unsupported ReFlow backup format")
 	}
@@ -164,28 +186,11 @@ func RestoreBackup(ctx context.Context, db *sql.DB, document BackupDocument) err
 		if _, skip := restoreSkippedTables[table.Name]; skip {
 			continue
 		}
-		if len(table.Rows) == 0 {
+		if table.rowCount() == 0 {
 			continue
 		}
-		quotedColumns := make([]string, len(table.Columns))
-		placeholders := make([]string, len(table.Columns))
-		for index, column := range table.Columns {
-			quotedColumns[index] = quoteIdentifier(column)
-			placeholders[index] = "?"
-		}
-		statement := "INSERT INTO " + quoteIdentifier(table.Name) + " (" + strings.Join(quotedColumns, ",") + ") VALUES (" + strings.Join(placeholders, ",") + ")"
-		for _, row := range table.Rows {
-			values := make([]any, len(row))
-			for index, value := range row {
-				decoded, decodeErr := value.decode()
-				if decodeErr != nil {
-					return fmt.Errorf("decode %s row: %w", table.Name, decodeErr)
-				}
-				values[index] = decoded
-			}
-			if _, err := tx.ExecContext(ctx, statement, values...); err != nil {
-				return fmt.Errorf("restore table %s: %w", table.Name, err)
-			}
+		if err := insertBackupTable(ctx, tx, table, sanitize); err != nil {
+			return err
 		}
 	}
 	// The backup no longer carries runtime/security tables. Drop stale work
@@ -294,7 +299,7 @@ func validateBackupForRestore(ctx context.Context, tx *sql.Tx, document BackupDo
 		if !sameStrings(currentColumns, table.Columns) {
 			return fmt.Errorf("backup table %q columns do not match the current schema", table.Name)
 		}
-		if table.Name == "profiles" && len(table.Rows) > 0 {
+		if table.Name == "profiles" && table.rowCount() > 0 {
 			containsProfiles = true
 		}
 		for _, row := range table.Rows {
@@ -374,16 +379,29 @@ func exportTable(ctx context.Context, db queryer, name string) (BackupTable, err
 	if err != nil {
 		return BackupTable{}, err
 	}
+	table := BackupTable{Name: name, Columns: columns, Rows: make([][]BackupValue, 0)}
+	err = visitBackupRows(ctx, db, name, columns, func(row []BackupValue) error {
+		table.Rows = append(table.Rows, row)
+		return nil
+	})
+	return table, err
+}
+
+func visitBackupRows(ctx context.Context, db queryer, name string, columns []string, visit func([]BackupValue) error) error {
+	return visitSelectedRows(ctx, db, name, columns, "", nil, visit)
+}
+
+func visitSelectedRows(ctx context.Context, db queryer, name string, columns []string, where string, args []any, visit func([]BackupValue) error) error {
 	quoted := make([]string, len(columns))
 	for index, column := range columns {
 		quoted[index] = quoteIdentifier(column)
 	}
-	rows, err := db.QueryContext(ctx, "SELECT "+strings.Join(quoted, ",")+" FROM "+quoteIdentifier(name))
+	rows, err := db.QueryContext(ctx, "SELECT "+strings.Join(quoted, ",")+" FROM "+quoteIdentifier(name)+where, args...)
 	if err != nil {
-		return BackupTable{}, fmt.Errorf("export table %s: %w", name, err)
+		return fmt.Errorf("export table %s: %w", name, err)
 	}
 	defer rows.Close()
-	table := BackupTable{Name: name, Columns: columns, Rows: make([][]BackupValue, 0)}
+
 	for rows.Next() {
 		values := make([]any, len(columns))
 		destinations := make([]any, len(columns))
@@ -391,18 +409,20 @@ func exportTable(ctx context.Context, db queryer, name string) (BackupTable, err
 			destinations[index] = &values[index]
 		}
 		if err := rows.Scan(destinations...); err != nil {
-			return BackupTable{}, fmt.Errorf("scan backup table %s: %w", name, err)
+			return fmt.Errorf("scan backup table %s: %w", name, err)
 		}
 		encoded := make([]BackupValue, len(values))
 		for index, value := range values {
 			encoded[index], err = encodeBackupValue(value)
 			if err != nil {
-				return BackupTable{}, fmt.Errorf("encode backup table %s: %w", name, err)
+				return fmt.Errorf("encode backup table %s: %w", name, err)
 			}
 		}
-		table.Rows = append(table.Rows, encoded)
+		if err := visit(encoded); err != nil {
+			return err
+		}
 	}
-	return table, rows.Err()
+	return rows.Err()
 }
 
 func encodeBackupValue(value any) (BackupValue, error) {

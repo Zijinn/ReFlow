@@ -1,8 +1,9 @@
+import { usePaperFocus } from "./usePaperFocus"
 // 月历浮层的样式单独一份，走 SubmittedPage 引入：模块图里 main.tsx 那串
 // styles.css / phase*.css 都先于本模块求值，所以它仍排在最后，同特异度靠文件顺序取胜。
 import "./submitted-picker.css"
 
-import { Fragment, useEffect, useMemo, useState } from "react"
+import { Fragment, useMemo, useState } from "react"
 
 import type { ResearchPaper, ResearchPaperPatch, SubmissionRecord } from "../../api/types"
 import { useTranslation } from "../../lib/i18n"
@@ -54,14 +55,9 @@ export function SubmittedPage(props: {
   onAddNextActionTask?: (paper: ResearchPaper) => void
 }) {
   const { t } = useTranslation()
-  const onFocusConsumed = props.onFocusConsumed
   const [search, setSearch] = useState("")
   const [status, setStatus] = useState("")
-  // A calendar jump mounts this page with focusPaperID set. Snapshot it: the
-  // parent clears the prop right away, but the open row and the one-shot
-  // highlight have to survive that for this mount.
-  const [mountedFocus] = useState(() => props.focusPaperID ?? null)
-  const [expandedID, setExpandedID] = useState<string | null>(mountedFocus)
+  const { mountedFocus, expandedID, setExpandedID } = usePaperFocus(props.focusPaperID, props.onFocusConsumed)
   // Inline "add record" form replaces window.prompt, which never works in the
   // desktop WKWebView shell. At most one row shows the form at a time.
   const [historyDraft, setHistoryDraft] = useState<{
@@ -71,14 +67,6 @@ export function SubmittedPage(props: {
   } | null>(null)
   // 备注格是栏内直接编辑的 textarea（见 shared.tsx 的 NotesCell），不再需要
   // "点预览 → 展开详情 → 聚焦字段"的传送：详情行里的备注编辑器仍保留。
-  useEffect(() => {
-    if (!mountedFocus) return
-    document
-      .querySelector(`tr[data-paper-id="${mountedFocus}"]`)
-      ?.scrollIntoView({ block: "center", behavior: "smooth" })
-    onFocusConsumed?.()
-  }, [mountedFocus, onFocusConsumed])
-
   const statusOptions = useMemo(
     () =>
       SUBMISSION_STATUS_OPTIONS.map((option) => ({

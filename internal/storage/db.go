@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -21,9 +22,13 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	// BEGIN, where busy_timeout applies; a deferred transaction that upgrades
 	// mid-flight fails instantly with SQLITE_BUSY_SNAPSHOT (517) whenever
 	// another writer committed after its read snapshot.
+	uriPath := filepath.ToSlash(absPath)
+	if !strings.HasPrefix(uriPath, "/") {
+		uriPath = "/" + uriPath
+	}
 	dsn := (&url.URL{
 		Scheme:   "file",
-		Path:     absPath,
+		Path:     uriPath,
 		RawQuery: "_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=synchronous(NORMAL)",
 	}).String()
 

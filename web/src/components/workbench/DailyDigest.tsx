@@ -1,10 +1,11 @@
-import { Brain, CircleNotch, Sparkle } from "@phosphor-icons/react"
+import * as Dialog from "@radix-ui/react-dialog"
+import { ArrowUpRight, Brain, CircleNotch, Sparkle } from "@phosphor-icons/react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { APIError, getAIChat, getJob, startAIDailyDigest } from "../../api/client"
 import type { AIProfile, Job, ResearchPaper } from "../../api/types"
 import { useTranslation } from "../../lib/i18n"
-import { daysUntil, parseDeadline } from "./utils"
+import { daysUntil, formatDeadline, parseDeadline } from "./utils"
 
 // One briefing per local day, cached in localStorage: the dashboard and the
 // calendar host the same card, so switching tabs must not spend tokens twice.
@@ -382,6 +383,7 @@ export function DailyDigestCard(props: {
   /** Jump to a paper's own view; only ids that exist in `papers` are honoured. */
   onOpenPaper?: (paperID: string) => void
   /** The overview header owns the single generate action; hide the card's copy. */
+  onShowPapers?: (scope: "active" | "due" | "overdue") => void
   hideAction?: boolean
   /** Lets the overview header call the same run as the card would. */
   onRegisterRun?: (run: (() => void) | null) => void
@@ -408,14 +410,17 @@ export function DailyDigestCard(props: {
   const stats = useMemo(() => {
     let dueSoon = 0
     let overdue = 0
+    const deadlines: { paper: ResearchPaper; date: Date }[] = []
     for (const paper of props.papers) {
       const date = parseDeadline(paper.deadline)
       if (!date) continue
       const days = daysUntil(date)
       if (days < 0) overdue += 1
       else if (days <= 7) dueSoon += 1
+      if (days <= 7) deadlines.push({ paper, date })
     }
-    return { dueSoon, overdue }
+    deadlines.sort((a, b) => a.date.getTime() - b.date.getTime())
+    return { dueSoon, overdue, deadlines: deadlines.slice(0, 2) }
   }, [props.papers])
 
   const run = useCallback(async () => {
@@ -505,6 +510,7 @@ export function DailyDigestCard(props: {
   // A bubble only appears when its jump is real: "ask" needs the host's AI
   // panel callback, "paper" needs the open-paper callback plus an id that
   // actually belongs to the papers this card was handed.
+  const [planOpen, setPlanOpen] = useState(false)
   const { onAskAI, onOpenPaper } = props
   const sectionActions = useMemo(
     () =>
@@ -512,7 +518,15 @@ export function DailyDigestCard(props: {
         const action = section.action
         if (!action) return null
         if (action.kind === "ask") {
-          return onAskAI ? { label: action.label, run: onAskAI } : null
+          return onAskAI
+            ? {
+                label: action.label,
+                run: () => {
+                  setPlanOpen(false)
+                  onAskAI()
+                },
+              }
+            : null
         }
         if (!onOpenPaper || !paperIDs.has(action.paperID)) return null
         const paperID = action.paperID
@@ -521,7 +535,59 @@ export function DailyDigestCard(props: {
     [doc, onAskAI, onOpenPaper, paperIDs],
   )
 
+  const checklistAction = text ? () => setPlanOpen(true) : activeProfile ? run : props.onConfigure
   const failureText = failure ? t(failure.key) : null
+
+  const planContent = doc ? (
+    <div className="wb-digest">
+      {doc.map((section, index) => (
+        <DigestSectionCard
+          section={section}
+          action={sectionActions[index] ?? null}
+          key={`${index}-${section.headline.slice(0, 24)}`}
+          nextLabel={t("digestNextPrefix")}
+        />
+      ))}
+    </div>
+  ) : items.length > 0 ? (
+    <ol className="wb-daily__items">
+      {items.map((item, index) => (
+        <li className="wb-daily__item" key={`${index}-${item.slice(0, 24)}`}>
+          <span className="wb-daily__item-mark" aria-hidden="true">
+            {index + 1}
+          </span>
+          <span className="wb-daily__item-text">{item}</span>
+        </li>
+      ))}
+    </ol>
+  ) : running ? (
+    <p className="wb-daily__quiet" role="status">
+      {t("digestRunning")}
+    </p>
+  ) : failureText ? (
+    <p className="wb-daily__quiet" title={failure?.detail ?? undefined}>
+      {failureText}
+    </p>
+  ) : activeProfile ? (
+    <p className="wb-daily__quiet">{text ? t("digestNoItems") : t("digestIdle")}</p>
+  ) : (
+    <p className="wb-daily__quiet">
+      {props.hideAction && props.onConfigure ? (
+        <button className="wb-overview-link" onClick={props.onConfigure}>
+          {t("digestNotConfigured")}
+        </button>
+      ) : (
+        t("digestNotConfigured")
+      )}
+    </p>
+  )
+
+  const leadScope = stats.overdue > 0 ? "overdue" : stats.dueSoon > 0 ? "due" : "active"
+  const overviewLead = leadScope === "overdue"
+    ? t("overviewLeadOverdue").replace("{count}", String(stats.overdue))
+    : leadScope === "due"
+      ? t("overviewLeadDue").replace("{count}", String(stats.dueSoon))
+      : t("overviewLeadActive")
 
   return (
     <section
@@ -535,28 +601,56 @@ export function DailyDigestCard(props: {
           </span>
           <div>
             <p>{t("dailyProgressEyebrow")}</p>
-            <h2>{lead ?? t("dailyProgressLeadFallback")}</h2>
+            <h2>
+              {props.onShowPapers ? (
+                <button
+                  className="wb-overview-link"
+                  onClick={lead ? () => setPlanOpen(true) : () => props.onShowPapers?.(leadScope)}
+                >
+                  {lead ?? overviewLead}
+                </button>
+              ) : (
+                (lead ?? (stats.overdue || stats.dueSoon ? overviewLead : t("dailyProgressLeadFallback")))
+              )}
+            </h2>
           </div>
         </div>
-        <p className="wb-daily__description">{t("dailyProgressDescription")}</p>
+        {!props.hideAction && <p className="wb-daily__description">{t("dailyProgressDescription")}</p>}
         <dl>
-          <div>
-            <dt>{t("digestStatPapers")}</dt>
-            <dd>{props.papers.length}</dd>
-          </div>
-          <div>
-            <dt>{t("digestStatDueSoon")}</dt>
-            <dd>{stats.dueSoon}</dd>
-          </div>
-          <div>
-            <dt>{t("digestStatOverdue")}</dt>
-            <dd>{stats.overdue}</dd>
-          </div>
+          {(
+            [
+              ["active", t("digestStatPapers"), props.papers.length],
+              ["due", t("digestStatDueSoon"), stats.dueSoon],
+              ["overdue", t("digestStatOverdue"), stats.overdue],
+            ] as const
+          ).map(([scope, label, count]) => (
+            <div key={scope}>
+              <dt>
+                {props.onShowPapers ? (
+                  <button
+                    className="wb-overview-link"
+                    aria-label={label + " · " + count}
+                    onClick={() => props.onShowPapers?.(scope)}
+                  >
+                    {label}
+                  </button>
+                ) : (
+                  label
+                )}
+              </dt>
+              <dd>{count}</dd>
+            </div>
+          ))}
         </dl>
         {!props.hideAction && (
           <div className="wb-daily__actions">
             {activeProfile ? (
-              <button className="wb-btn" type="button" disabled={running} onClick={() => void run()}>
+              <button
+                className="wb-btn"
+                type="button"
+                disabled={running}
+                onClick={() => void run()}
+              >
                 {running ? <CircleNotch className="spin" /> : <Sparkle />}
                 {text ? t("digestRegenerate") : t("digestGenerate")}
               </button>
@@ -573,44 +667,56 @@ export function DailyDigestCard(props: {
         <div className="wb-daily__plan-head">
           <span>
             <i />
-            {t("digestPlanTitle")}
+            {props.hideAction && (text || activeProfile || props.onConfigure) ? (
+              <button
+                type="button"
+                className="wb-overview-link"
+                disabled={running && !text}
+                onClick={checklistAction}
+              >
+                {t("digestPlanTitle")}
+              </button>
+            ) : (
+              t("digestPlanTitle")
+            )}
           </span>
           {text && <small>{t("digestPlanFresh")}</small>}
         </div>
-        {doc ? (
-          <div className="wb-digest">
-            {doc.map((section, index) => (
-              <DigestSectionCard
-                section={section}
-                action={sectionActions[index] ?? null}
-                key={`${index}-${section.headline.slice(0, 24)}`}
-                nextLabel={t("digestNextPrefix")}
-              />
-            ))}
-          </div>
-        ) : items.length > 0 ? (
-          <ol className="wb-daily__items">
-            {items.map((item, index) => (
-              <li className="wb-daily__item" key={`${index}-${item.slice(0, 24)}`}>
-                <span className="wb-daily__item-mark" aria-hidden="true">
-                  {index + 1}
-                </span>
-                <span className="wb-daily__item-text">{item}</span>
-              </li>
-            ))}
-          </ol>
-        ) : running ? (
-          <p className="wb-daily__quiet" role="status">
-            {t("digestRunning")}
-          </p>
-        ) : failureText ? (
-          <p className="wb-daily__quiet" title={failure?.detail ?? undefined}>
-            {failureText}
-          </p>
-        ) : activeProfile ? (
-          <p className="wb-daily__quiet">{text ? t("digestNoItems") : t("digestIdle")}</p>
-        ) : (
-          <p className="wb-daily__quiet">{t("digestNotConfigured")}</p>
+        {!lead && onOpenPaper && (props.onShowPapers || !text) &&
+          stats.deadlines.map(({ paper, date }, index) => (
+            <button
+              key={paper.id}
+              type="button"
+              className="wb-deadline-paper wb-overview-link"
+              onClick={() => onOpenPaper(paper.id)}
+              title={paper.title || t("untitled")}
+            >
+              {index === 0 && <span className="sr-only">{t("overviewFirstDeadline")}</span>}
+              <time dateTime={formatDeadline(date)}>
+                {date.toLocaleDateString(locale, { month: "short", day: "numeric" })}
+              </time>
+              <strong>{paper.title || t("untitled")}</strong>
+              <ArrowUpRight size={14} aria-hidden="true" />
+            </button>
+          ))}
+        {planContent}
+        {props.hideAction && planOpen && (
+          <Dialog.Root open onOpenChange={setPlanOpen}>
+            <Dialog.Portal>
+              <Dialog.Overlay className="dialog-overlay" />
+              <Dialog.Content
+                className="dialog-content wb-overview-detail"
+                aria-describedby={undefined}
+              >
+                <div className="dialog-header">
+                  <Dialog.Title>{t("digestPlanTitle")}</Dialog.Title>
+                  <Dialog.Close className="wb-btn">{t("close")}</Dialog.Close>
+                </div>
+                {lead && <p>{lead}</p>}
+                {planContent}
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root>
         )}
       </div>
     </section>

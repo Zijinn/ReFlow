@@ -93,7 +93,7 @@ func ListEntries(ctx context.Context, db *sql.DB, filter domain.EntryFilter) (do
 			(SELECT GROUP_CONCAT(et.tag_id) FROM entry_tags et WHERE et.entry_id = e.id)
 		FROM entries e
 		JOIN feeds f ON f.id = e.feed_id
-		JOIN subscriptions s ON s.feed_id = e.feed_id
+		JOIN library_entry_memberships s ON s.entry_id = e.id
 		LEFT JOIN entry_states es ON es.entry_id = e.id AND es.profile_id = s.profile_id
 		` + joins + `
 		WHERE ` + strings.Join(conditions, " AND ") + `
@@ -177,7 +177,7 @@ func MarkEntriesRead(ctx context.Context, db *sql.DB, filter domain.EntryFilter)
 		SELECT ?, e.id, 1, ?, ?
 		FROM entries e
 		JOIN feeds f ON f.id = e.feed_id
-		JOIN subscriptions s ON s.feed_id = e.feed_id
+		JOIN library_entry_memberships s ON s.entry_id = e.id
 		LEFT JOIN entry_states es ON es.entry_id = e.id AND es.profile_id = s.profile_id
 		` + joins + `
 		WHERE ` + strings.Join(conditions, " AND ") + `
@@ -253,7 +253,7 @@ func GetEntry(ctx context.Context, db *sql.DB, profileID, entryID string, reques
 			(SELECT GROUP_CONCAT(et.tag_id) FROM entry_tags et WHERE et.entry_id = e.id)
 		FROM entries e
 		JOIN feeds f ON f.id = e.feed_id
-		JOIN subscriptions s ON s.feed_id = e.feed_id AND s.profile_id = ?
+		JOIN library_entry_memberships s ON s.entry_id = e.id AND s.profile_id = ?
 		LEFT JOIN entry_states es ON es.entry_id = e.id AND es.profile_id = s.profile_id
 		LEFT JOIN entry_contents ec ON ec.entry_id = e.id
 		WHERE e.id = ?`, aiLanguage, aiLanguage, profileID, entryID)
@@ -288,7 +288,7 @@ func UpdateEntryState(ctx context.Context, db *sql.DB, profileID, entryID string
 	if err := tx.QueryRowContext(ctx, `
 		SELECT EXISTS(
 			SELECT 1 FROM entries e
-			JOIN subscriptions s ON s.feed_id = e.feed_id
+			JOIN library_entry_memberships s ON s.entry_id = e.id
 			WHERE e.id = ? AND s.profile_id = ?
 		)`, entryID, profileID).Scan(&exists); err != nil {
 		return domain.EntryState{}, fmt.Errorf("authorize entry state update: %w", err)
@@ -367,7 +367,7 @@ func PruneReadEntries(ctx context.Context, db *sql.DB, profileID string, publish
 	// still subscribed elsewhere are left alone.
 	const selection = `
 		SELECT e.id FROM entries e
-		JOIN subscriptions s ON s.feed_id = e.feed_id AND s.profile_id = ?
+		JOIN active_subscriptions s ON s.feed_id = e.feed_id AND s.profile_id = ?
 		LEFT JOIN entry_states es ON es.entry_id = e.id AND es.profile_id = s.profile_id
 		WHERE e.published_at < ?
 			AND COALESCE(es.is_read, 0) = 1

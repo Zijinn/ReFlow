@@ -1,0 +1,93 @@
+.rf-scope {display: flex; gap: 6px; align-items: center}
+.rf-scope .rf-link {padding: 3px 5px; font-size: 12px; white-space: nowrap; min-height: 0}
+.rf-tools, .rf-top, .rf-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.rf-line, .rf-top {justify-content: space-between}
+.wb-main > .rf-tools {margin: 0 0 16px; gap: 4px}
+.rf-tools button, .rf-link, .rf-result {
+  color: var(--accent-strong);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: start;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  padding: 6px 9px;
+  overflow-wrap: anywhere;
+}
+.rf-tools button {color: var(--text-secondary)}
+.rf-tools button:hover, .rf-link:hover, .rf-result:hover {background: var(--fill-hover)}
+.rf-tools button[aria-current], .wb-main > .rf-tools button:first-child, .rf-status {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+.rf-tools button:disabled, .rf-link:disabled {cursor: default; opacity: .55}
+.rf-followup {margin: 8px 0}
+.rf-difference, .rf-difference small {display: block; white-space: normal; overflow-wrap: anywhere}
+.dialog-content.rf-panel {
+  width: min(740px, calc(100vw - 24px));
+  max-width: none;
+  max-height: min(86dvh, 860px);
+  display: flex;
+  flex-direction: column;
+  padding: 20px 24px;
+  gap: 14px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: 14px/1.55 var(--font-ui);
+  overflow: hidden;
+  user-select: text;
+}
+.rf-panel h2, .rf-panel h3 {margin: 0; font-weight: 600}
+.rf-panel h2 {font-size: 20px}
+.rf-panel h3 {font-size: 14px; margin: 14px 0 6px}
+.rf-panel p, .rf-panel small {color: var(--text-secondary); font-size: 13px; margin: 6px 0}
+.rf-panel small {display: block}
+.rf-panel .rf-scroll {
+  min-height: 0;
+  padding: 3px 6px 10px 3px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.rf-panel :is(input:not([type=checkbox]), textarea, select) {
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  border-radius: 9px;
+  width: 100%;
+  min-width: 0;
+  padding: 9px 12px;
+  font: inherit;
+  box-sizing: border-box;
+}
+.rf-panel :is(input,textarea,select):focus-visible {outline: 2px solid var(--accent)}
+.rf-panel textarea {resize: vertical; min-height: 78px}
+.rf-panel .rf-compose {display: grid; gap: 9px; margin: 16px 0; grid-template-columns: minmax(0,1fr)}
+.rf-compose .rf-line select {width: auto; flex: 0 0 auto}
+.rf-compose .rf-line input {flex: 1 1 155px}
+.rf-compose button {justify-self: end}
+.rf-entry, .rf-result {border-top: 1px solid var(--border); padding: 13px 4px; width: 100%}
+.rf-entry .rf-line label {font-weight: 550; flex: 1; min-width: 0}
+.rf-result {display: flex; justify-content: space-between; align-items: center; gap: 14px; color: var(--text); font-size: 14px}
+.rf-result > small {flex-shrink: 0}
+.rf-result b {color: var(--accent-strong); font-variant-numeric: tabular-nums}
+.rf-ai {margin: 14px 0}
+.rf-notes {white-space: pre-wrap; margin: 10px 0; line-height: 1.75}
+.rf-revisions .rf-link {display: block}
+.rf-status {padding: 7px 12px; border-radius: 8px}
+@media (max-width: 600px) {
+  .dialog-content.rf-panel {padding: 14px; gap: 10px; max-height: 92dvh}
+  .rf-tools {gap: 3px}
+  .rf-panel > nav.rf-tools, .wb-main > .rf-tools {display: grid; grid-template-columns: repeat(3, minmax(0,1fr))}
+  .rf-panel > nav.rf-tools button, .wb-main > .rf-tools button {text-align: center}
+  .rf-tools button, .rf-link {min-height: 34px; padding: 5px 7px}
+  .rf-result {align-items: start; flex-direction: column; gap: 2px}
+  .rf-panel :is(input:not([type=checkbox]), textarea, select) {font-size: 16px}
+}

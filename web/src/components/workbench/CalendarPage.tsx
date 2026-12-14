@@ -338,7 +338,7 @@ export function CalendarPage(props: {
         onAskAI={props.onAskAI}
         onOpenPaper={props.onSelectPaper}
       />
-      <div className="wb-cal-grid">
+      <div className="wb-cal-grid" role="group" aria-label={monthTitle}>
         <div className="wb-cal-weekday-row">
           {weekdayNames.map((name, index) => (
             <div className="wb-cal-weekday" key={`${name}-${index}`}>

@@ -387,6 +387,11 @@ func (s *SyncService) reconcileSubscription(ctx context.Context, accountID strin
 	if err != nil {
 		return false, fmt.Errorf("normalize remote subscription %q: %w", remote.Title, err)
 	}
+	// An external account still listing this feed must not undo a local unsubscribe.
+	archived, err := storage.SubscriptionArchived(ctx, s.db, domain.DefaultProfileID, canonicalURL)
+	if err != nil || archived {
+		return false, err
+	}
 	stored, err := storage.FindFeedByCanonicalURL(ctx, s.db, domain.DefaultProfileID, canonicalURL)
 	var folderID *string
 	if strings.TrimSpace(remote.Folder) != "" {
@@ -397,9 +402,12 @@ func (s *SyncService) reconcileSubscription(ctx context.Context, accountID strin
 		folderID = &folder.ID
 	}
 	if errors.Is(err, storage.ErrNotFound) {
-		stored, err = s.feeds.AddFeed(ctx, AddFeedInput{URL: remote.FeedURL, FolderID: folderID, TitleOverride: stringPointer(remote.Title)})
+		stored, err = s.feeds.AddFeed(ctx, AddFeedInput{preserveArchive: true, URL: remote.FeedURL, FolderID: folderID, TitleOverride: stringPointer(remote.Title)})
 	} else if err == nil && folderID != nil {
 		_, err = storage.UpdateSubscription(ctx, s.db, domain.DefaultProfileID, stored.ID, domain.SubscriptionPatch{SetFolderID: true, FolderID: folderID})
+	}
+	if errors.Is(err, storage.ErrSubscriptionArchived) {
+		return false, nil
 	}
 	if err != nil {
 		return false, err

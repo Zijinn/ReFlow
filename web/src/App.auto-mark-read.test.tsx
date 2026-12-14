@@ -4,7 +4,7 @@
 // update depth exceeded" and unmounted the whole tree. The state PATCH is
 // deliberately delayed here so the loop cannot win the race and hide.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import App from "./App"
@@ -61,9 +61,11 @@ const SUBSCRIPTION = {
 }
 
 let statePatchCalls = 0
+let pendingPatches: Array<() => void> = []
 
 beforeEach(() => {
   statePatchCalls = 0
+  pendingPatches = []
   localStorage.clear()
   useReaderStore.setState({
     scope: { kind: "all", title: "All feeds" },
@@ -92,7 +94,7 @@ beforeEach(() => {
     const stateMatch = url.match(/\/api\/v1\/entries\/([^/?]+)\/state(?:\?|$)/)
     if (stateMatch && method === "PATCH") {
       statePatchCalls++
-      await new Promise((resolve) => setTimeout(resolve, 300))
+      await new Promise<void>(resolve => pendingPatches.push(resolve))
       const entry = ENTRIES.find((item) => item.id === stateMatch[1])
       return jsonResponse({ ...entry?.state, is_read: true, updated_at: "2026-08-10T01:00:01Z" })
     }
@@ -164,14 +166,25 @@ function jsonResponse(value: unknown, status = 200) {
   })
 }
 
-describe("auto mark-read on article open", () => {
+// Keep the request genuinely in flight until the assertion, then flush the
+// actual response. A wall-clock sleep can finish before the request on slow CI.
+async function completePatch(expected: number) {
+  await waitFor(() => expect(statePatchCalls).toBe(expected), { timeout: 5_000 })
+  const finish = pendingPatches.shift()
+  if (!finish) throw new Error("No pending read response")
+  await act(async () => { finish(); await new Promise(resolve => setTimeout(resolve, 0)) })
+}
+
+async function openArticle(title: string) {
+  fireEvent.click(await screen.findByRole("button", { name: new RegExp(title) }, { timeout: 5_000 }))
+  await screen.findByRole("heading", { name: title, level: 1 }, { timeout: 5_000 })
+}
+
+describe("auto mark-read on article open", { timeout: 15_000 }, () => {
   it("fires exactly one state PATCH and keeps the UI mounted", async () => {
     renderApp()
-    fireEvent.click(await screen.findByRole("button", { name: /First unread article/ }))
-    await screen.findByRole("heading", { name: "First unread article", level: 1 })
-    // Outlast the delayed PATCH so any effect loop would exceed React's
-    // nested-update limit here.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 1200)))
+    await openArticle("First unread article")
+    await completePatch(1)
     expect(statePatchCalls).toBe(1)
     expect(
       screen.getByRole("heading", { name: "First unread article", level: 1 }),
@@ -180,11 +193,11 @@ describe("auto mark-read on article open", () => {
 
   it("applies duplicate read responses to the unread count only once", async () => {
     renderApp()
-    fireEvent.click(await screen.findByRole("button", { name: /First unread article/ }))
-    await screen.findByRole("heading", { name: "First unread article", level: 1 })
+    await openArticle("First unread article")
 
     fireEvent.click(screen.getByRole("button", { name: "Mark read" }))
-    await act(() => new Promise((resolve) => setTimeout(resolve, 1200)))
+    await completePatch(1)
+    await completePatch(2)
 
     expect(statePatchCalls).toBe(2)
     expect(document.querySelector(".feed-row__count")).toHaveTextContent("1")
@@ -192,14 +205,12 @@ describe("auto mark-read on article open", () => {
 
   it("fires once per article when switching from one article to another", async () => {
     renderApp()
-    fireEvent.click(await screen.findByRole("button", { name: /First unread article/ }))
-    await screen.findByRole("heading", { name: "First unread article", level: 1 })
-    await act(() => new Promise((resolve) => setTimeout(resolve, 1200)))
+    await openArticle("First unread article")
+    await completePatch(1)
     expect(statePatchCalls).toBe(1)
 
-    fireEvent.click(await screen.findByRole("button", { name: /Second unread article/ }))
-    await screen.findByRole("heading", { name: "Second unread article", level: 1 })
-    await act(() => new Promise((resolve) => setTimeout(resolve, 1200)))
+    await openArticle("Second unread article")
+    await completePatch(2)
     expect(statePatchCalls).toBe(2)
     expect(
       screen.getByRole("heading", { name: "Second unread article", level: 1 }),

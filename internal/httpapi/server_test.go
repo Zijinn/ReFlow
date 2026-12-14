@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -126,22 +127,29 @@ func TestOPMLImportRejectsBodyOverLimit(t *testing.T) {
 }
 
 func TestRestoreRejectsOversizedJSONBody(t *testing.T) {
-	response := httptest.NewRecorder()
-	body := io.MultiReader(strings.NewReader(`{"padding":"`), io.LimitReader(zeroReader{}, maxBackupBodyBytes), strings.NewReader(`"}`))
-	request := httptest.NewRequest(http.MethodPost, "/api/v1/restore", body)
-	newTestServer(t).Handler().ServeHTTP(response, request)
-	if response.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("expected 413, got %d: %s", response.Code, response.Body.String())
+	server := newTestServer(t)
+	for _, chunked := range []bool{false, true} {
+		response := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/restore", strings.NewReader(strings.Repeat("x", 65)))
+		if chunked {
+			req.ContentLength = -1
+		}
+		server.restoreBackupWithinLimit(response, req, 64)
+		if response.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("chunked=%v: %d", chunked, response.Code)
+		}
 	}
 }
 
-type zeroReader struct{}
-
-func (zeroReader) Read(buffer []byte) (int, error) {
-	for index := range buffer {
-		buffer[index] = 'x'
+func TestBackupWriterEnforcesSameByteLimitBeforeDownload(t *testing.T) {
+	var dest strings.Builder
+	w := limitedBackupWriter{dest: &dest, left: 4}
+	if _, err := w.Write([]byte("1234")); err != nil {
+		t.Fatal(err)
 	}
-	return len(buffer), nil
+	if _, err := w.Write([]byte("5")); !errors.Is(err, errBackupTooLarge) || dest.String() != "1234" {
+		t.Fatalf("limit: %q %v", dest.String(), err)
+	}
 }
 
 func TestUnknownAPIRouteUsesProblemJSON(t *testing.T) {

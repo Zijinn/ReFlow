@@ -22,8 +22,7 @@ const (
 // Every endpoint here already served the app; what these commands add is the feed view
 // (the feed record with its subscription record attached, so a filing you just made is
 // readable), the field table check (a misspelled `--set` name refuses at exit 2 instead
-// of answering 200 while writing nothing) and the --yes gate on the two deletes, because
-// unsubscribing from a feed takes its articles with it.
+// of answering 200 while writing nothing) and the --yes gate on subscription and folder removal.
 func subscriptionCommands() []Command {
 	return []Command{
 		{
@@ -174,7 +173,7 @@ func subscriptionCommands() []Command {
 		},
 		{
 			Path:     "feed delete",
-			Summary:  "unsubscribe; the feed's articles and their read states are deleted with it, gated behind --yes",
+			Summary:  "stop receiving this feed and keep its articles, saved states and notes; requires --yes",
 			Args:     "<feed-id>",
 			Endpoint: "DELETE " + feedsPath + "/{feedID}",
 			Handler: func(ctx context.Context, app *App, v *Values, args []string) error {
@@ -185,9 +184,6 @@ func subscriptionCommands() []Command {
 				if err := app.Confirm("feed delete " + id); err != nil {
 					return err
 				}
-				// entries.feed_id, entry_states and feed_tags all cascade from feeds, so the
-				// articles a refresh pulled in leave with the subscription. Nothing in the API
-				// keeps them, which is why this is the one RSS command that says so in its name.
 				if _, err := app.client.Call(ctx, "DELETE", feedsPath+"/"+url.PathEscape(id), nil, nil); err != nil {
 					return err
 				}
