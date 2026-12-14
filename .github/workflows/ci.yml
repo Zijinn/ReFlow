@@ -62,7 +62,7 @@ jobs:
       - run: pnpm --dir web build:desktop
 
   desktop:
-    runs-on: macos-14
+    runs-on: xcode-27  # macOS 27 (Apple silicon)
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
