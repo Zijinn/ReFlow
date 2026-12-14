@@ -76,7 +76,17 @@ describe("Dashboard", () => {
     expect(document.querySelector(".wb-overview .wb-daily")).not.toBeNull()
   })
 
-  it("draws the average on a percentage scale and uses the cutoffs for the paper lists", () => {
+  function progressChart() {
+    const chart = screen.getByText("Progress layers").closest("article")
+    if (!chart) throw new Error("Missing progress chart")
+    return within(chart)
+  }
+
+  function dailyPlan() {
+    return within(screen.getByRole("region", { name: "Today's progress plan" }))
+  }
+
+  function renderProgressChart() {
     const stages = (done: number) =>
       Array.from({ length: 5 }, (_, i) => ({
         name: String(i),
@@ -88,17 +98,29 @@ describe("Dashboard", () => {
     )
     const onNavigate = vi.fn()
     render(<Dashboard research={research} submitted={[]} published={[]} onNavigate={onNavigate} />)
-    const scale = screen.getByRole("button", { name: "Average progress · 40%" })
+    return { chart: progressChart(), onNavigate }
+  }
+
+  it("draws the average on a percentage scale and opens working papers", () => {
+    const { chart, onNavigate } = renderProgressChart()
+    const scale = chart.getByRole("button", { name: "Average progress · 40%" })
     expect(scale.querySelector(".wb-average-track > span")).toHaveStyle({ width: "40%" })
     fireEvent.click(scale)
     expect(onNavigate).toHaveBeenCalledWith("research")
-    for (const [index, label] of [/Near done.*80%/, /Midway.*40–79%/, /Early.*<40%/].entries()) {
-      fireEvent.click(screen.getByRole("button", { name: label }))
-      const dialog = within(screen.getByRole("dialog"))
-      expect(dialog.getByRole("button", { name: new RegExp(`Paper ${index}`) })).toBeInTheDocument()
-      expect(dialog.getAllByRole("listitem")).toHaveLength(1)
-      fireEvent.click(dialog.getByRole("button", { name: "Close" }))
-    }
+  })
+
+  it.each([
+    { label: /Near done.*80%/, paperName: /Paper 0/ },
+    { label: /Midway.*40–79%/, paperName: /Paper 1/ },
+    { label: /Early.*<40%/, paperName: /Paper 2/ },
+  ])("shows only the matching paper for $label", ({ label, paperName }) => {
+    const { chart } = renderProgressChart()
+    fireEvent.click(chart.getByRole("button", { name: label }))
+    const dialog = within(screen.getByRole("dialog"))
+    expect(dialog.getByRole("button", { name: paperName })).toBeInTheDocument()
+    expect(dialog.getAllByRole("listitem")).toHaveLength(1)
+    fireEvent.click(dialog.getByRole("button", { name: "Close" }))
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 
   it("keeps all eight empty weeks selectable and omits the average marker for an empty library", () => {
@@ -106,7 +128,7 @@ describe("Dashboard", () => {
     const weeks = within(screen.getByRole("group", { name: "Updates by week" }))
     expect(weeks.getAllByRole("button", { name: /0 papers$/ })).toHaveLength(8)
     expect(
-      screen
+      progressChart()
         .getByRole("button", { name: "Average progress · —" })
         .querySelector(".wb-average-track > span"),
     ).toBeNull()
@@ -130,7 +152,7 @@ describe("Dashboard", () => {
         onOpenPaper={onOpenPaper}
       />,
     )
-    fireEvent.click(screen.getByRole("button", { name: /First deadline.*Earlier submission/ }))
+    fireEvent.click(dailyPlan().getByRole("button", { name: /First deadline.*Earlier submission/ }))
     expect(onOpenPaper).toHaveBeenCalledWith("early")
     fireEvent.click(document.querySelectorAll(".wb-deadline-paper")[1]!)
     expect(onOpenPaper).toHaveBeenLastCalledWith("later")
@@ -346,7 +368,7 @@ describe("Dashboard", () => {
     expect(onNavigate).toHaveBeenLastCalledWith("research")
   })
 
-  it("drills into the exact metric and week, including empty results", () => {
+  function renderDeadlineDashboard() {
     const onOpenPaper = vi.fn()
     const onNavigate = vi.fn()
     const current = new Date()
@@ -378,16 +400,31 @@ describe("Dashboard", () => {
     )
     const dialog = () => within(screen.getByRole("dialog"))
     const close = () => fireEvent.click(dialog().getByRole("button", { name: "Close" }))
-    fireEvent.click(screen.getByRole("button", { name: "Past deadline · 1" }))
+    return { dialog, close, onOpenPaper }
+  }
+
+  it("opens the same overdue submission from the daily brief and the metric", () => {
+    const { dialog, close, onOpenPaper } = renderDeadlineDashboard()
+    fireEvent.click(dailyPlan().getByRole("button", { name: "Past deadline · 1" }))
     expect(dialog().getByText("Overdue submission")).toBeInTheDocument()
     close()
     fireEvent.click(metric("Overdue")!)
     expect(dialog().queryByText("Priority paper")).toBeNull()
     fireEvent.click(dialog().getByRole("button", { name: /Overdue submission/ }))
     expect(onOpenPaper).toHaveBeenLastCalledWith("s")
+  })
+
+  it("shows the priority paper from the priority metric and the midway bucket", () => {
+    const { dialog, close } = renderDeadlineDashboard()
     fireEvent.click(metric("Priority projects")!)
     expect(dialog().getByText("Priority paper")).toBeInTheDocument()
     close()
+    fireEvent.click(progressChart().getByRole("button", { name: /Midway.*40–79%/ }))
+    expect(dialog().getByText("Priority paper")).toBeInTheDocument()
+  })
+
+  it("drills into the selected week, including empty results", () => {
+    const { dialog, close } = renderDeadlineDashboard()
     const weeks = within(screen.getByRole("group", { name: "Updates by week" })).getAllByRole(
       "button",
     )
@@ -399,8 +436,6 @@ describe("Dashboard", () => {
     fireEvent.click(weeks[0]!)
     expect(dialog().getByRole("status")).toHaveTextContent("No papers match")
     close()
-    fireEvent.click(screen.getByRole("button", { name: /Midway.*40–79%/ }))
-    expect(dialog().getByText("Priority paper")).toBeInTheDocument()
   })
 
   it("keeps the daily progress brief and a single generate action", () => {

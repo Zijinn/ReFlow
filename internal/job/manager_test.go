@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,13 +17,12 @@ import (
 )
 
 func TestManagerCancelsRunningJob(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "reflow.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 	manager := NewManager(db, event.NewHub(), slog.New(slog.NewTextHandler(io.Discard, nil)), 1)
 	started := make(chan struct{})
 	stopped := make(chan struct{})
@@ -32,6 +32,7 @@ func TestManagerCancelsRunningJob(t *testing.T) {
 		close(stopped)
 		return ctx.Err()
 	})
+	t.Cleanup(manager.Wait)
 	if err := manager.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -72,13 +73,12 @@ func TestManagerCancelsRunningJob(t *testing.T) {
 }
 
 func TestManagerCancelledClaimedJobDoesNotEnterHandler(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "reflow.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 
 	manager := NewManager(db, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), 1)
 	var called atomic.Int32
@@ -98,6 +98,7 @@ func TestManagerCancelledClaimedJobDoesNotEnterHandler(t *testing.T) {
 	if _, err := manager.Cancel(ctx, queued.ID); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(manager.Wait)
 	if err := manager.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -109,13 +110,12 @@ func TestManagerCancelledClaimedJobDoesNotEnterHandler(t *testing.T) {
 }
 
 func TestManagerMaintenanceRequeuesClaimedAndPreventsStart(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "reflow.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 
 	manager := NewManager(db, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), 1)
 	var called atomic.Int32
@@ -141,6 +141,7 @@ func TestManagerMaintenanceRequeuesClaimedAndPreventsStart(t *testing.T) {
 	if err != nil || stored.State != "queued" {
 		t.Fatalf("claimed job was not requeued: %+v, %v", stored, err)
 	}
+	t.Cleanup(manager.Wait)
 	if err := manager.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -154,23 +155,25 @@ func TestManagerMaintenanceRequeuesClaimedAndPreventsStart(t *testing.T) {
 }
 
 func TestManagerEnterMaintenanceCancelsAndWaits(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "reflow.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 
 	manager := NewManager(db, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), 1)
 	started := make(chan struct{})
 	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
 	manager.Register("test.maintenance-cancel", func(ctx context.Context, _ domain.Job, _ ProgressFunc) error {
 		close(started)
 		<-ctx.Done()
 		<-release
 		return ctx.Err()
 	})
+	t.Cleanup(manager.Wait)
+	t.Cleanup(unblock)
 	if err := manager.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +190,7 @@ func TestManagerEnterMaintenanceCancelsAndWaits(t *testing.T) {
 	if err := manager.EnterMaintenance(shortCtx, ""); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected deadline while waiting for handler, got %v", err)
 	}
-	close(release)
+	unblock()
 	waitCtx, waitCancel := context.WithTimeout(ctx, time.Second)
 	defer waitCancel()
 	if err := manager.EnterMaintenance(waitCtx, ""); err != nil {
@@ -239,13 +242,12 @@ func TestManagerMaintenanceIsExclusive(t *testing.T) {
 }
 
 func TestManagerRecoversHandlerPanic(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "reflow.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 
 	manager := NewManager(db, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), 1)
 	manager.Register("test.panic", func(context.Context, domain.Job, ProgressFunc) error {
@@ -256,6 +258,7 @@ func TestManagerRecoversHandlerPanic(t *testing.T) {
 		close(afterPanic)
 		return nil
 	})
+	t.Cleanup(manager.Wait)
 	if err := manager.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

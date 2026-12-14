@@ -267,8 +267,8 @@ func TestTrustedProxyOnlyModeRequiresToken(t *testing.T) {
 func TestProxyOnlyStartCreatesPairingCode(t *testing.T) {
 	server := newTestServer(t)
 	server.ConfigureSecurity(false, nil, []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")})
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
+	t.Cleanup(server.jobs.Wait)
 	if err := server.Start(ctx); err != nil {
 		t.Fatal(err)
 	}

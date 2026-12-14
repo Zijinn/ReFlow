@@ -40,7 +40,7 @@ jobs:
       - run: go test ./...
       - run: go test -tags desktop ./cmd/reflow-desktop
 
-  web:
+  desktop-ui:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -56,9 +56,7 @@ jobs:
       - run: pnpm --dir web typecheck
       - run: pnpm --dir web lint
       - run: pnpm --dir web test
-      - run: pnpm --dir web build
-      # The release workflow is the only other place build:desktop runs, so without this the
-      # Wails-compatible HTML rewrite first gets checked at tag time.
+      # The Wails application embeds the React UI from web/dist.
       - run: pnpm --dir web build:desktop
 
   desktop:

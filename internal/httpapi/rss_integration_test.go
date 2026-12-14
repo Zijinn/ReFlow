@@ -46,6 +46,7 @@ func TestRSSAPICoreFlow(t *testing.T) {
 	fetcher.Policy.AllowPrivate = true
 	server := NewWithFetcher(db, slog.New(slog.NewTextHandler(io.Discard, nil)), "", fetcher)
 	ctx, cancel := context.WithCancel(context.Background())
+	defer server.jobs.Wait()
 	defer cancel()
 	if err := server.Start(ctx); err != nil {
 		t.Fatal(err)

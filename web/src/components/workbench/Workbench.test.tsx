@@ -524,7 +524,9 @@ describe("Workbench navigation", () => {
         paper({ id: "two", kind, title: "Selected row" }),
       ]
       const { container } = renderWorkbench()
-      fireEvent.click(await screen.findByRole("button", { name: /^Paper mix/ }))
+      const heading = (await screen.findByText("Paper mix")).closest("h3")
+      if (!heading) throw new Error("Missing paper mix heading")
+      fireEvent.click(within(heading).getByRole("button", { name: /^Paper mix/ }))
       fireEvent.click(
         within(screen.getByRole("dialog")).getByRole("button", { name: /Selected row/ }),
       )
@@ -928,10 +930,11 @@ describe("Workbench digest action wiring", () => {
     })
     vi.mocked(api.getAIChat).mockResolvedValue(chatSession(doc))
     renderWorkbench({ aiProfiles: [aiProfile()], onAskAI })
-    await screen.findByText("先推这条线")
-    fireEvent.click(screen.getByRole("button", { name: "陪我推演这条线" }))
+    const plan = within(await screen.findByRole("region", { name: "Today's progress plan" }))
+    await plan.findByText("先推这条线")
+    fireEvent.click(plan.getByRole("button", { name: "陪我推演这条线" }))
     expect(onAskAI).toHaveBeenCalledTimes(1)
-    fireEvent.click(screen.getByRole("button", { name: "打开这篇稿子" }))
+    fireEvent.click(plan.getByRole("button", { name: "打开这篇稿子" }))
     const nav = screen.getByRole("navigation")
     await waitFor(() =>
       expect(within(nav).getByRole("button", { name: /Working papers/ })).toHaveAttribute(

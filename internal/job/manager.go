@@ -45,6 +45,7 @@ type Manager struct {
 	ready              chan struct{}
 	maintenanceChanged chan struct{}
 	start              sync.Once
+	background         sync.WaitGroup
 	maintenanceMu      sync.Mutex
 	admissionMu        sync.Mutex
 	executions         map[string]execution
@@ -150,11 +151,17 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 	m.start.Do(func() {
 		for range m.workers {
-			go m.worker(ctx)
+			m.background.Go(func() { m.worker(ctx) })
 		}
-		go m.dispatch(ctx)
+		m.background.Go(func() { m.dispatch(ctx) })
 	})
 	return nil
+}
+
+// Wait joins the workers and schedulers before their database is closed.
+// Call after all Start calls have returned and their contexts are cancelled.
+func (m *Manager) Wait() {
+	m.background.Wait()
 }
 
 func (m *Manager) Enqueue(ctx context.Context, kind string, payload any) (domain.Job, error) {
@@ -206,7 +213,7 @@ func (m *Manager) StartFeedScheduler(ctx context.Context, interval time.Duration
 	if interval <= 0 {
 		interval = time.Minute
 	}
-	go func() {
+	m.background.Go(func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		m.scheduleDueFeeds(ctx)
@@ -218,14 +225,14 @@ func (m *Manager) StartFeedScheduler(ctx context.Context, interval time.Duration
 				m.scheduleDueFeeds(ctx)
 			}
 		}
-	}()
+	})
 }
 
 func (m *Manager) StartSyncScheduler(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		interval = time.Minute
 	}
-	go func() {
+	m.background.Go(func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		m.scheduleDueSyncAccounts(ctx)
@@ -237,7 +244,7 @@ func (m *Manager) StartSyncScheduler(ctx context.Context, interval time.Duration
 				m.scheduleDueSyncAccounts(ctx)
 			}
 		}
-	}()
+	})
 }
 
 // StartCleanupScheduler prunes bookkeeping tables once a day.
@@ -245,7 +252,7 @@ func (m *Manager) StartCleanupScheduler(ctx context.Context, interval time.Durat
 	if interval <= 0 {
 		interval = 24 * time.Hour
 	}
-	go func() {
+	m.background.Go(func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -256,7 +263,7 @@ func (m *Manager) StartCleanupScheduler(ctx context.Context, interval time.Durat
 				m.runCleanup(ctx)
 			}
 		}
-	}()
+	})
 }
 
 func (m *Manager) runCleanup(ctx context.Context) {

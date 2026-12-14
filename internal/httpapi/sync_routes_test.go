@@ -266,9 +266,8 @@ func newSyncTestServer(t *testing.T, fetcher *feedcore.Fetcher) (*Server, *httpt
 	}
 	server := NewWithFetcher(db, slog.New(slog.NewTextHandler(io.Discard, nil)), "", fetcher)
 	server.ConfigureSync(box)
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	if err := server.Start(ctx); err != nil {
+	t.Cleanup(server.jobs.Wait)
+	if err := server.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	httpServer := httptest.NewServer(server.Handler())
