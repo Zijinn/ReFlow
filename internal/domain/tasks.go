@@ -136,6 +136,7 @@ type QuickTask struct {
 	PaperID     *string  `json:"paper_id"`
 	CompletedAt string   `json:"completed_at"`
 	Completed   bool     `json:"completed"`
+	Archived    bool     `json:"archived"`
 	Position    int      `json:"position"`
 }
 
@@ -150,6 +151,7 @@ type QuickTaskPatch struct {
 	SetPaperID bool
 	PaperID    *string
 	Completed  *bool
+	Archived   *bool
 	Position   *int
 }
 

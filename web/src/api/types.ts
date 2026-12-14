@@ -57,7 +57,7 @@ export interface SyncAccount {
   updated_at: string
 }
 
-export type AIProviderID = "openai_compatible" | "ollama"
+export type AIProviderID = "openai_compatible" | "ollama" | "magpie"
 
 export interface AIProvider {
   id: AIProviderID
@@ -605,5 +605,6 @@ export interface QuickTask {
   paper_id: string | null
   completed_at: string
   completed: boolean
+  archived?: boolean
   position: number
 }

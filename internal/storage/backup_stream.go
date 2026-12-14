@@ -102,10 +102,10 @@ func WriteBackup(ctx context.Context, db *sql.DB, dest io.Writer) error {
 type BackupSanitizer func(BackupTable) func([]BackupValue)
 
 type backupRowSection struct {
-	file           *os.File
-	offset, size   int64
-	count          int
-	addArchiveFlag bool
+	file         *os.File
+	offset, size int64
+	count        int
+	defaults     []BackupValue
 }
 
 func (t BackupTable) rowCount() int {
@@ -272,9 +272,7 @@ func (t BackupTable) visitRows(visit func([]BackupValue) error) error {
 		if err := d.Decode(&row); err != nil {
 			return err
 		}
-		if s.addArchiveFlag {
-			row = append(row, BackupValue{Kind: "integer"})
-		}
+		row = append(row, s.defaults...)
 		if err := visit(row); err != nil {
 			return err
 		}

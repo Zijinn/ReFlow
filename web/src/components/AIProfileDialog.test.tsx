@@ -10,6 +10,7 @@ import { AIProfileDialog, type EditAIProfileInput } from "./AIProfileDialog"
 const providers: AIProvider[] = [
   { id: "openai_compatible", name: "OpenAI compatible" },
   { id: "ollama", name: "Ollama" },
+  { id: "magpie", name: "Magpie" },
 ]
 
 function profile(overrides: Partial<AIProfile> = {}): AIProfile {
@@ -63,6 +64,29 @@ afterEach(() => {
 })
 
 describe("AIProfileDialog create mode", () => {
+  it("loads Magpie models without forwarding another profile's credentials", async () => {
+    const api = await import("../api/client")
+    const list = vi.spyOn(api, "listAIModels").mockResolvedValue({ items: ["demo/chat"] })
+    const onCreate = vi.fn()
+    render(<Harness profile={profile()} onCreate={onCreate} onSave={vi.fn()} />)
+    fireEvent.change(screen.getByLabelText("API key"), { target: { value: "private" } })
+    const provider = screen.getByLabelText("Provider")
+    fireEvent.change(provider, { target: { value: "magpie" } })
+    await screen.findByRole("option", { name: "demo/chat" })
+    expect(list.mock.calls[0]?.[0]).toEqual({ provider: "magpie", endpoint: "http://127.0.0.1:3425/v1", allow_private_network: true })
+    expect(screen.queryByLabelText("API key")).toBeNull()
+    fireEvent.change(screen.getByLabelText("Available models"), { target: { value: "demo/chat" } })
+    fireEvent.change(provider, { target: { value: "openai_compatible" } })
+    expect(screen.getByLabelText("API key")).toHaveValue("private")
+    fireEvent.change(provider, { target: { value: "magpie" } })
+    await screen.findByRole("option", { name: "demo/chat" })
+    expect(screen.getByRole("button", { name: "Add provider" })).toBeDisabled()
+    fireEvent.click(screen.getByRole("checkbox", { name: /Article content may be sent/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Add provider" }))
+    expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ provider: "magpie", model: "demo/chat", api_key: "", is_default: false }))
+    list.mockRestore()
+  })
+
   it("keeps the add form unchanged and posts the full profile", async () => {
     const onCreate = vi.fn()
     render(<Harness profile={undefined} onCreate={onCreate} onSave={vi.fn()} />)
@@ -95,12 +119,12 @@ describe("AIProfileDialog create mode", () => {
 })
 
 describe("AIProfileDialog edit mode", () => {
-  it("prefills the stored profile and locks the provider kind", () => {
+  it("prefills the stored profile and explains how switching works", () => {
     render(<Harness profile={profile()} onCreate={vi.fn()} onSave={vi.fn()} />)
 
     expect(screen.getByRole("dialog", { name: "Edit AI provider" })).toBeInTheDocument()
-    expect(screen.getByRole("combobox", { name: "Provider" })).toBeDisabled()
-    expect(screen.getByText(/provider kind can't be changed/)).toBeInTheDocument()
+    expect(screen.getByRole("combobox", { name: "Provider" })).toBeEnabled()
+    expect(screen.getByText(/Switching types creates/)).toBeInTheDocument()
     expect(screen.getByLabelText("Profile name")).toHaveValue("Lab gateway")
     expect(screen.getByLabelText("Server URL")).toHaveValue("https://gateway.example.edu/v1")
     expect(screen.getByLabelText("Model")).toHaveValue("gpt-4.1-mini")
@@ -122,6 +146,8 @@ describe("AIProfileDialog edit mode", () => {
     fireEvent.change(screen.getByLabelText("Server URL"), {
       target: { value: "https://vllm.example.edu/v1" },
     })
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled()
+    fireEvent.click(screen.getByRole("checkbox", { name: /Article content may be sent/ }))
     fireEvent.change(screen.getByLabelText("Model"), { target: { value: "qwen3:32b" } })
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
 

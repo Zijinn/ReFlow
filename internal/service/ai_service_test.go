@@ -56,6 +56,18 @@ func TestAIServicePrivacyEncryptionCachingChatAndUsage(t *testing.T) {
 	defer upstream.Close()
 
 	service := newAIService(db, box, func(bool) *http.Client { return upstream.Client() })
+	gateway, err := service.CreateProfile(ctx, AIProfileInput{
+		Provider: "magpie", Endpoint: magpieEndpoint, Model: "demo/chat", AllowPrivateNetwork: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := service.PrepareOperation(ctx, entryID, gateway.ID, "summary", "English"); !errors.Is(err, ErrAIPrivacyApprovalRequired) {
+		t.Fatalf("Magpie must require approval even on loopback: %v", err)
+	}
+	if _, err := service.UpdateProfile(ctx, gateway.ID, AIProfileUpdate{Endpoint: &upstream.URL}); err == nil {
+		t.Fatal("Magpie must not accept another endpoint")
+	}
 	unapproved, err := service.CreateProfile(ctx, AIProfileInput{
 		Provider: "openai_compatible", Name: "Remote unapproved", Endpoint: "https://api.example.test/v1",
 		Model: "model", APIKey: "secret", RemoteContentApproved: false,

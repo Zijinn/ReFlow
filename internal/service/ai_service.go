@@ -142,8 +142,53 @@ func newAIService(db *sql.DB, box *secretbox.Box, factory aiClientFactory) *AISe
 	return &AIService{db: db, box: box, clientFactory: factory}
 }
 
+const magpieEndpoint = "http://127.0.0.1:3425/v1"
+
 func SupportedAIProviders() map[string]string {
-	return map[string]string{"openai_compatible": "OpenAI compatible", "ollama": "Ollama"}
+	return map[string]string{"openai_compatible": "OpenAI compatible", "ollama": "Ollama", "magpie": "Magpie"}
+}
+
+type AIModelsInput struct {
+	Provider            string `json:"provider"`
+	Endpoint            string `json:"endpoint"`
+	APIKey              string `json:"api_key,omitempty"`
+	ProfileID           string `json:"profile_id,omitempty"`
+	AllowPrivateNetwork bool   `json:"allow_private_network"`
+}
+
+func (s *AIService) ListModels(ctx context.Context, input AIModelsInput) ([]string, error) {
+	if _, ok := SupportedAIProviders()[input.Provider]; !ok {
+		return nil, errors.New("unsupported AI provider")
+	}
+	if err := validateRemoteTransport(input.Endpoint, input.AllowPrivateNetwork); err != nil {
+		return nil, err
+	}
+	if input.Provider == "magpie" {
+		if input.Endpoint != magpieEndpoint || !input.AllowPrivateNetwork {
+			return nil, errors.New("Magpie requires its local gateway")
+		}
+		return aiprovider.ListModels(ctx, "openai_compatible", magpieEndpoint, "magpie-reflow", s.clientFactory(true))
+	}
+	key := strings.TrimSpace(input.APIKey)
+	allowPrivate := input.AllowPrivateNetwork
+	if key == "" && input.ProfileID != "" {
+		record, err := storage.GetAIProfileRecord(ctx, s.db, domain.DefaultProfileID, input.ProfileID)
+		if err != nil {
+			return nil, err
+		}
+		// Compare before URL normalization; never widen a saved key's network scope.
+		if record.Profile.Provider != input.Provider || record.Profile.Endpoint != input.Endpoint {
+			return nil, errors.New("AI provider and endpoint must match the saved profile")
+		}
+		key, err = s.decryptAPIKey(record)
+		if err != nil {
+			return nil, errors.New("saved AI credential unavailable")
+		}
+		if key != "" {
+			allowPrivate = allowPrivate && record.Profile.AllowPrivateNetwork
+		}
+	}
+	return aiprovider.ListModels(ctx, input.Provider, input.Endpoint, key, s.clientFactory(allowPrivate))
 }
 
 func (s *AIService) ListProfiles(ctx context.Context) ([]domain.AIProfile, error) {
@@ -857,7 +902,7 @@ func (s *AIService) resolveProfile(ctx context.Context, profileID string) (stora
 	if !record.Profile.Enabled {
 		return storage.AIProfileRecord{}, ErrAIProfileDisabled
 	}
-	if requiresRemoteApproval(record.Profile.Endpoint) && !record.Profile.RemoteContentApproved {
+	if (record.Profile.Provider == "magpie" || requiresRemoteApproval(record.Profile.Endpoint)) && !record.Profile.RemoteContentApproved {
 		return storage.AIProfileRecord{}, ErrAIPrivacyApprovalRequired
 	}
 	return record, nil
@@ -866,6 +911,14 @@ func (s *AIService) resolveProfile(ctx context.Context, profileID string) (stora
 func (s *AIService) provider(record storage.AIProfileRecord) (aiprovider.Provider, error) {
 	if err := validateRemoteTransport(record.Profile.Endpoint, record.Profile.AllowPrivateNetwork); err != nil {
 		return nil, err
+	}
+	if record.Profile.Provider == "magpie" {
+		if record.Profile.Endpoint != magpieEndpoint || !record.Profile.AllowPrivateNetwork {
+			return nil, errors.New("Magpie requires its local gateway")
+		}
+		client := *s.clientFactory(true)
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		return aiprovider.New("openai_compatible", magpieEndpoint, record.Profile.Model, "magpie-reflow", &client)
 	}
 	apiKey, err := s.decryptAPIKey(record)
 	if err != nil {
@@ -914,6 +967,9 @@ func validateAIProfile(provider, name, endpoint, model string, settings AISettin
 		return "", "", "", "", "", errors.New("AI profile name is too long")
 	}
 	endpoint = strings.TrimRight(strings.TrimSpace(endpoint), "/")
+	if provider == "magpie" && endpoint != magpieEndpoint {
+		return "", "", "", "", "", errors.New("Magpie requires its local gateway")
+	}
 	parsed, err := url.Parse(endpoint)
 	if err != nil || parsed.Host == "" || parsed.User != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return "", "", "", "", "", errors.New("AI endpoint must be an HTTP or HTTPS URL without embedded credentials")

@@ -577,6 +577,86 @@ func TestTaskRoutesOverdueNeedsAnOpenLayer(t *testing.T) {
 	}
 }
 
+func TestQuickTaskArchivePreference(t *testing.T) {
+	client := newTaskClient(t)
+	const path = "/api/v1/preferences/task_archive_days"
+	for _, body := range []string{"0", "7", "15", "30", "60", "90"} {
+		client.call(http.StatusOK, http.MethodPut, path, body, nil)
+	}
+	for _, body := range []string{"null", "false", `"7"`, "-1", "1", "14", "16", "91", "7.5", `{}`} {
+		client.call(http.StatusBadRequest, http.MethodPut, path, body, nil)
+	}
+	var prefs struct {
+		Items map[string]json.RawMessage `json:"items"`
+	}
+	client.call(http.StatusOK, http.MethodGet, "/api/v1/preferences", "", &prefs)
+	if got := string(prefs.Items["task_archive_days"]); got != "90" {
+		t.Fatalf("stored task_archive_days = %q, want 90", got)
+	}
+}
+
+func TestDesktopQuickTaskArchiveAndRestore(t *testing.T) {
+	s := newTestServer(t)
+	s.ConfigureSecurity(false, nil, nil)
+	client := taskClient{t: t, do: func(method, target, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, target, strings.NewReader(body))
+		r.ContentLength = 0
+		r.Header.Set("Origin", "wails://localhost")
+		r.Header.Set("X-Wails-Window-ID", "main")
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, r)
+		return w
+	}}
+	const quick = "/api/v1/tasks/quick"
+	const pref = "/api/v1/preferences/task_archive_days"
+	var old, open domain.QuickTask
+	client.call(201, "POST", quick, `{"title":"old"}`, &old)
+	client.call(201, "POST", quick, `{"title":"open"}`, &open)
+	if _, err := s.db.ExecContext(t.Context(), `UPDATE quick_tasks SET completed_at = ? WHERE id = ?`, time.Now().UTC().AddDate(0, 0, -10).Format(time.RFC3339Nano), old.ID); err != nil {
+		t.Fatal(err)
+	}
+	events, unsubscribe := s.events.Subscribe()
+	defer unsubscribe()
+	client.call(200, "PUT", pref, "0", nil)
+	client.call(200, "PUT", pref, "15", nil)
+	select {
+	case e := <-events:
+		t.Fatalf("unexpected refresh without changes: %+v", e)
+	default:
+	}
+	client.call(200, "PUT", pref, "7", nil)
+	select {
+	case e := <-events:
+		if e.Type != "tasks.updated" {
+			t.Fatalf("unexpected event: %+v", e)
+		}
+	default:
+		t.Fatal("missing archive refresh")
+	}
+	check := func(query string, archived bool, ids ...string) {
+		t.Helper()
+		var list struct {
+			Items []domain.QuickTask `json:"items"`
+		}
+		client.call(200, "GET", quick+query, "", &list)
+		if len(list.Items) != len(ids) {
+			t.Fatalf("%s: got %+v, want %v", query, list.Items, ids)
+		}
+		for i, item := range list.Items {
+			if item.ID != ids[i] || item.Archived != archived {
+				t.Fatalf("%s: unexpected task %+v", query, item)
+			}
+		}
+	}
+	check("", false, open.ID)
+	check("?archived=false", false, open.ID)
+	check("?archived=true", true, old.ID)
+	client.call(200, "PATCH", quick+"/"+old.ID, `{"archived":false}`, nil)
+	check("?archived=true", true)
+	check("", false, open.ID, old.ID)
+}
+
 // The Wails asset handler forwards a request body without a Content-Length.
 // Task writes must sniff the body rather than trust the length, or every desktop
 // create lands titleless and every desktop completion turns into a no-op.

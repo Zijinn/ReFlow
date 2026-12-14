@@ -79,6 +79,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/sync/accounts/{accountID}", s.deleteSyncAccount)
 	mux.HandleFunc("POST /api/v1/sync/accounts/{accountID}/sync", s.runSyncAccount)
 	mux.HandleFunc("GET /api/v1/ai/providers", s.listAIProviders)
+	mux.HandleFunc("POST /api/v1/ai/models", s.listAIModels)
 	mux.HandleFunc("GET /api/v1/ai/profiles", s.listAIProfiles)
 	mux.HandleFunc("POST /api/v1/ai/profiles", s.createAIProfile)
 	mux.HandleFunc("PATCH /api/v1/ai/profiles/{profileID}", s.updateAIProfile)
@@ -484,9 +485,23 @@ func (s *Server) putPreference(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if key == storage.PreferenceTaskArchiveDays {
+		switch string(value) {
+		case "0", "7", "15", "30", "60", "90":
+		default:
+			writeProblem(w, r, http.StatusBadRequest, "invalid_preference", "Invalid preference", "task_archive_days must be one of 0, 7, 15, 30, 60 or 90.")
+			return
+		}
+	}
 	if err := storage.SetPreference(r.Context(), s.db, domain.DefaultProfileID, key, value); err != nil {
 		s.storageError(w, r, err)
 		return
+	}
+	if key == storage.PreferenceTaskArchiveDays {
+		if err := s.jobs.ArchiveCompletedTasks(r.Context()); err != nil {
+			s.internalError(w, r, err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]json.RawMessage{key: value})
 }

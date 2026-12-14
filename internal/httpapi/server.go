@@ -150,6 +150,7 @@ func (s *Server) Start(ctx context.Context) error {
 		return err
 	}
 	s.jobs.StartFeedScheduler(ctx, time.Minute)
+	s.jobs.StartTaskArchiveScheduler(ctx, 24*time.Hour)
 	s.jobs.StartCleanupScheduler(ctx, 24*time.Hour)
 	if s.syncs != nil {
 		s.jobs.StartSyncScheduler(ctx, time.Minute)

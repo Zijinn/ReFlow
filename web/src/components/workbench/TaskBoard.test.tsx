@@ -188,6 +188,14 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it("keeps the archive accessible when every thread is archived", async () => {
+  renderBoard(tree(thread({ id: THREAD_ID, archived: true })))
+  const toggle = await screen.findByRole("button", { name: /Archived threads/ })
+  expect(screen.queryByText("Papers and projects")).not.toBeInTheDocument()
+  fireEvent.click(toggle)
+  expect(await screen.findByText("Papers and projects")).toBeInTheDocument()
+})
+
 describe("TaskBoard stat strip", () => {
   it("renders the five cells straight from stats, green only on a non-zero last one", async () => {
     const { container } = renderBoard(

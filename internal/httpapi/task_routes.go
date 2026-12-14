@@ -381,7 +381,11 @@ func (s *Server) taskThreadID(ctx context.Context, entity, id string) string {
 }
 
 func (s *Server) listQuickTasks(w http.ResponseWriter, r *http.Request) {
-	items, err := storage.ListQuickTasks(r.Context(), s.db, domain.DefaultProfileID)
+	list := storage.ListQuickTasks
+	if r.URL.Query().Get("archived") == "true" {
+		list = storage.ListArchivedQuickTasks
+	}
+	items, err := list(r.Context(), s.db, domain.DefaultProfileID)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
@@ -422,6 +426,7 @@ func (s *Server) updateQuickTask(w http.ResponseWriter, r *http.Request) {
 		DueDate   *string         `json:"due_date"`
 		PaperID   json.RawMessage `json:"paper_id"`
 		Completed *bool           `json:"completed"`
+		Archived  *bool           `json:"archived"`
 		Position  *int            `json:"position"`
 	}
 	if err := decodeTaskJSON(w, r, &request); err != nil {
@@ -429,7 +434,8 @@ func (s *Server) updateQuickTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	patch := domain.QuickTaskPatch{Title: request.Title, Notes: request.Notes, Tags: request.Tags,
-		StartDate: request.StartDate, DueDate: request.DueDate, Completed: request.Completed, Position: request.Position}
+		StartDate: request.StartDate, DueDate: request.DueDate, Completed: request.Completed,
+		Archived: request.Archived, Position: request.Position}
 	if len(request.PaperID) > 0 {
 		patch.SetPaperID = true
 		if string(request.PaperID) != "null" {

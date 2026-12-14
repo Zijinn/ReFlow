@@ -475,6 +475,21 @@
   font-weight: var(--fw-semibold);
   cursor: pointer;
 }
+.wb-tm-archive-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+  padding: var(--space-3) 0;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border);
+}
+.wb-tm-archive-row span {
+  overflow-wrap: anywhere;
+}
+.wb-tm-archive-row button {
+  flex-shrink: 0;
+}
 .wb-tm-quick-done-toggle b {
   font-variant-numeric: tabular-nums;
 }

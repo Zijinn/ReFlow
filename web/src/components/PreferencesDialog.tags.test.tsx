@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { ResearchTag } from "../api/types"
 import { APIError } from "../api/client"
+import { translate } from "../lib/i18n"
 import { useReaderStore } from "../store/reader"
 import { useToastStore } from "../store/toast"
 import { PreferencesDialog, type PreferenceTab } from "./PreferencesDialog"
@@ -90,7 +91,7 @@ function Harness() {
   )
 }
 
-function openTagPane() {
+function openPane(name: string) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
@@ -99,10 +100,67 @@ function openTagPane() {
       <Harness />
     </QueryClientProvider>,
   )
-  // 面板默认停在「界面」，标签栏要自己点进去。
-  fireEvent.click(screen.getByRole("button", { name: "Research tags" }))
+  fireEvent.click(screen.getByRole("button", { name }))
   return client
 }
+
+function openTagPane() {
+  return openPane("Research tags")
+}
+
+describe("PreferencesDialog task archive", () => {
+  const t = (key: string) => translate("en-US", key)
+  const selector = () => screen.getByRole("combobox", { name: t("taskAutoArchive") })
+
+  beforeEach(() => {
+    useReaderStore.setState({ locale: "en-US" })
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it("defaults to 15 days, saves numeric zero and refreshes both task lists and preferences", async () => {
+    const client = openPane(t("taskArchiveSettings"))
+    const invalidate = vi.spyOn(client, "invalidateQueries")
+    await waitFor(() => expect(selector()).toBeEnabled())
+    expect(selector()).toHaveValue("15")
+    expect(within(selector()).getAllByRole("option").map((option) => option.getAttribute("value")))
+      .toEqual(["0", "7", "15", "30", "60", "90"])
+    vi.mocked(api.listPreferences).mockResolvedValueOnce({ items: { task_archive_days: 0 } })
+    fireEvent.change(selector(), { target: { value: "0" } })
+    await waitFor(() => expect(api.putPreference).toHaveBeenCalledWith("task_archive_days", 0))
+    await waitFor(() => expect(selector()).toBeEnabled())
+    expect(selector()).toHaveValue("0")
+    for (const key of ["preferences", "quick-tasks", "task-threads"]) {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: [key] })
+    }
+  })
+
+  it("keeps the saved value and shows an error when saving fails", async () => {
+    vi.mocked(api.listPreferences).mockResolvedValueOnce({ items: { task_archive_days: 60 } })
+    vi.mocked(api.putPreference).mockRejectedValueOnce(new Error("offline"))
+    const client = openPane(t("taskArchiveSettings"))
+    const invalidate = vi.spyOn(client, "invalidateQueries")
+    await waitFor(() => expect(selector()).toHaveValue("60"))
+    fireEvent.change(selector(), { target: { value: "7" } })
+    expect(await screen.findByRole("alert")).toHaveTextContent(t("taskArchiveSaveFailed"))
+    expect(api.putPreference).toHaveBeenCalledWith("task_archive_days", 7)
+    expect(selector()).toHaveValue("60")
+    expect(selector()).toBeEnabled()
+    expect(invalidate).not.toHaveBeenCalled()
+  })
+
+  it("allows retrying a failed preference load", async () => {
+    vi.mocked(api.listPreferences).mockRejectedValueOnce(new Error("offline"))
+    openPane(t("taskArchiveSettings"))
+    fireEvent.click(await screen.findByRole("button", { name: t("retry") }))
+    await waitFor(() => expect(selector()).toBeEnabled())
+    expect(api.listPreferences).toHaveBeenCalledTimes(2)
+    expect(api.putPreference).not.toHaveBeenCalled()
+  })
+})
 
 function rowNames(): (string | null)[] {
   return Array.from(document.querySelectorAll(".pref-tag-row .pref-tag-name")).map(

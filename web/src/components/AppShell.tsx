@@ -1571,12 +1571,16 @@ export function AppShell() {
               onAddAIProfile={() => {
                 setDialogReturnTarget("preferences")
                 setPreferencesOpen(false)
+                createAIProfileMutation.reset()
+                updateAIProfileMutation.reset()
                 setAIProfileEditing(undefined)
                 setAIProfileOpen(true)
               }}
               onEditAIProfile={(profile) => {
                 setDialogReturnTarget("preferences")
                 setPreferencesOpen(false)
+                createAIProfileMutation.reset()
+                updateAIProfileMutation.reset()
                 setAIProfileEditing(profile)
                 setAIProfileOpen(true)
               }}
@@ -1683,6 +1687,8 @@ export function AppShell() {
               key={aiProfileEditing?.id ?? "new-ai-profile"}
               open
               providers={aiProviders.data?.items ?? []}
+              providersLoading={aiProviders.isFetching}
+              onRetryProviders={() => void aiProviders.refetch()}
               profile={aiProfileEditing}
               pending={createAIProfileMutation.isPending || updateAIProfileMutation.isPending}
               error={createAIProfileMutation.error ?? updateAIProfileMutation.error}
