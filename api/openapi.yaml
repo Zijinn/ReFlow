@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: ReFlow API
-  version: 2.6.2
+  version: 2.7.0
   description: Versioned API shared by ReFlow desktop, PWA, and future mobile clients.
   license:
     name: GPL-3.0-only
@@ -261,6 +261,9 @@ paths:
                 properties:
                   items:
                     type: object
+                    properties:
+                      task_archive_days:
+                        $ref: "#/components/schemas/TaskArchiveDays"
                     additionalProperties: true
   /api/v1/preferences/{key}:
     put:
@@ -272,15 +275,24 @@ paths:
           required: true
           schema:
             type: string
-            enum: [retention_days]
+            enum: [retention_days, task_archive_days]
       requestBody:
         required: true
+        description: >
+          Send a bare integer. retention_days accepts 0 through 3650.
+          task_archive_days accepts only 0, 7, 15, 30, 60 or 90 and triggers
+          an immediate scan of completed tasks after saving.
         content:
           application/json:
-            schema: true
+            schema:
+              anyOf:
+                - { title: retention_days, type: integer, minimum: 0, maximum: 3650 }
+                - $ref: "#/components/schemas/TaskArchiveDays"
       responses:
         "200":
           description: Preference stored.
+        "400":
+          description: Unknown preference or invalid value for the selected key.
   /api/v1/entries:
     get:
       operationId: listEntries
@@ -1010,6 +1022,48 @@ paths:
                     type: array
                     items:
                       $ref: "#/components/schemas/AIProvider"
+  /api/v1/ai/models:
+    post:
+      operationId: listAIModels
+      tags: [ai]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider, endpoint, allow_private_network]
+              properties:
+                provider:
+                  type: string
+                  enum: [openai_compatible, ollama, magpie]
+                endpoint:
+                  type: string
+                  format: uri
+                api_key:
+                  type: string
+                  format: password
+                  writeOnly: true
+                profile_id:
+                  type: string
+                  description: Reuse the saved key only for the exact provider and endpoint when no key is supplied.
+                allow_private_network:
+                  type: boolean
+      responses:
+        "200":
+          description: Available model identifiers without modifying the profile.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: string
+        default:
+          $ref: "#/components/responses/Problem"
   /api/v1/ai/profiles:
     get:
       operationId: listAIProfiles
@@ -2476,12 +2530,15 @@ paths:
       operationId: listQuickTasks
       tags: [tasks]
       description: >
-        Returns every 即时任务, open ones first, then completed ones. A quick
-        task is flat: it has no layer, no steps, and does not participate in
-        the long-task unlock chain.
+        Returns non-archived quick tasks by default, open ones first, then completed ones.
+      parameters:
+        - name: archived
+          in: query
+          description: When true, return only archived quick tasks.
+          schema: { type: boolean, default: false }
       responses:
         "200":
-          description: Every quick task of the profile.
+          description: Quick tasks matching the requested archive state.
           content:
             application/json:
               schema:
@@ -2655,6 +2712,7 @@ paths:
                 due_date: { type: string, pattern: "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
                 paper_id: { type: [string, "null"], format: uuid }
                 completed: { type: boolean }
+                archived: { type: boolean, description: Set to false to restore an archived quick task. }
                 position: { type: integer }
       responses:
         "200":
@@ -3284,7 +3342,7 @@ components:
       properties:
         id:
           type: string
-          enum: [openai_compatible, ollama]
+          enum: [openai_compatible, ollama, magpie]
         name:
           type: string
     AISettings:
@@ -3300,7 +3358,7 @@ components:
       properties:
         provider:
           type: string
-          enum: [openai_compatible, ollama]
+          enum: [openai_compatible, ollama, magpie]
         name:
           type: string
           maxLength: 120
@@ -3364,7 +3422,7 @@ components:
           format: uuid
         provider:
           type: string
-          enum: [openai_compatible, ollama]
+          enum: [openai_compatible, ollama, magpie]
         name:
           type: string
         endpoint:
@@ -3980,13 +4038,19 @@ components:
         query:
           type: object
           additionalProperties: true
+    TaskArchiveDays:
+      type: integer
+      description: Days after completion before automatic archiving at startup and daily. Zero disables archiving.
+      enum: [0, 7, 15, 30, 60, 90]
+      default: 15
     QuickTask:
       type: object
       description: >
         One flat 即时任务. It carries its own date window and completion stamp,
         but no layers, steps, or unlock state.
-      required: [id, title, notes, tags, start_date, due_date, paper_id, completed_at, completed, position]
+      required: [id, title, notes, tags, start_date, due_date, paper_id, completed_at, completed, archived, position]
       properties:
+        archived: { type: boolean }
         id: { type: string }
         title: { type: string, minLength: 1, maxLength: 500 }
         notes: { type: string, maxLength: 2000 }

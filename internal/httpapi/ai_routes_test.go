@@ -20,6 +20,74 @@ import (
 	"github.com/Zijinn/ReFlow/internal/storage"
 )
 
+func TestAIModelsRequiresLANAuth(t *testing.T) {
+	server := newTestServer(t)
+	server.ConfigureSecurity(true, nil, nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/ai/models", strings.NewReader(`{}`))
+	req.RemoteAddr = "192.168.1.20:40000"
+	req.Header.Set("Content-Type", "application/json")
+	res := httptest.NewRecorder()
+	server.Handler().ServeHTTP(res, req)
+	if res.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d", res.Code)
+	}
+}
+
+func TestAIModelsCredentialBoundaries(t *testing.T) {
+	var calls atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/models" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		switch r.Header.Get("Authorization") {
+		case "Bearer stored-secret":
+			io.WriteString(w, `{"data":[{"id":"alpha"},{"id":"alpha"},{"id":""},{"id":"beta"}]}`)
+		case "Bearer draft-secret":
+			io.WriteString(w, `{"data":[]}`)
+		case "":
+			http.Error(w, "secret provider details", http.StatusUnauthorized)
+		default:
+			t.Error("unexpected credential")
+		}
+	}))
+	defer provider.Close()
+	_, api := newAIAPITestServer(t)
+	endpoint := provider.URL + "/v1"
+	var profile domain.AIProfile
+	decodeResponse(t, requestJSON(t, http.MethodPost, api.URL+"/api/v1/ai/profiles", map[string]any{
+		"provider": "openai_compatible", "endpoint": endpoint, "api_key": "stored-secret", "model": "alpha", "allow_private_network": true, "is_default": true,
+	}), &profile)
+	if profile.ID == "" {
+		t.Fatal("missing profile")
+	}
+	for _, tc := range []struct {
+		provider, endpoint, id, key string
+		private                     bool
+		status                      int
+		want                        string
+	}{
+		{"openai_compatible", endpoint, profile.ID, "", true, 200, `{"items":["alpha","beta"]}`},
+		{"openai_compatible", endpoint, profile.ID, "draft-secret", true, 200, `{"items":[]}`},
+		{"openai_compatible", endpoint, "", "", true, 502, "ai_authentication_error"},
+		{"openai_compatible", endpoint + "/", profile.ID, "", true, 400, "invalid_ai_request"},
+		{"openai_compatible", endpoint + "/other", profile.ID, "", true, 400, "invalid_ai_request"},
+		{"ollama", endpoint, profile.ID, "", true, 400, "invalid_ai_request"},
+		{"openai_compatible", endpoint, profile.ID, "", false, 502, "ai_provider_error"},
+		{"ollama", "http://example.org", "", "", false, 400, "invalid_ai_request"},
+		{"ollama", "https://user:secret@example.org", "", "", true, 400, "invalid_ai_request"},
+	} {
+		res := requestJSON(t, http.MethodPost, api.URL+"/api/v1/ai/models", map[string]any{"provider": tc.provider, "endpoint": tc.endpoint, "profile_id": tc.id, "api_key": tc.key, "allow_private_network": tc.private})
+		body := readBody(t, res)
+		if res.StatusCode != tc.status || !strings.Contains(body, tc.want) || strings.Contains(body, "secret") {
+			t.Fatalf("%s %s: got %d %s", tc.provider, tc.endpoint, res.StatusCode, body)
+		}
+	}
+	if calls.Load() != 3 {
+		t.Fatalf("provider calls = %d", calls.Load())
+	}
+}
+
 func TestAIAPIPrivacyCachingChatAndSecretBoundaries(t *testing.T) {
 	var calls atomic.Int32
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

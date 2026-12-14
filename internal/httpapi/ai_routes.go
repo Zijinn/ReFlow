@@ -52,6 +52,23 @@ func (s *Server) listAIProviders(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
+func (s *Server) listAIModels(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAI(w, r) {
+		return
+	}
+	var request service.AIModelsInput
+	if err := decodeJSON(w, r, &request); err != nil {
+		writeJSONDecodeError(w, r, err, "invalid_request", "Invalid request")
+		return
+	}
+	items, err := s.ai.ListModels(r.Context(), request)
+	if err != nil {
+		s.aiRequestError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string][]string{"items": items})
+}
+
 func (s *Server) listAIProfiles(w http.ResponseWriter, r *http.Request) {
 	if !s.requireAI(w, r) {
 		return

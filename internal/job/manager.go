@@ -46,7 +46,7 @@ type Manager struct {
 	maintenanceChanged chan struct{}
 	start              sync.Once
 	background         sync.WaitGroup
-	maintenanceMu      sync.Mutex
+	maintenanceMu      sync.RWMutex
 	admissionMu        sync.Mutex
 	executions         map[string]execution
 	maintenance        atomic.Bool
@@ -242,6 +242,44 @@ func (m *Manager) StartSyncScheduler(ctx context.Context, interval time.Duration
 				return
 			case <-ticker.C:
 				m.scheduleDueSyncAccounts(ctx)
+			}
+		}
+	})
+}
+
+// ArchiveCompletedTasks excludes restores for the entire scan without blocking job admission.
+func (m *Manager) ArchiveCompletedTasks(ctx context.Context) error {
+	if !m.maintenanceMu.TryRLock() {
+		return ErrMaintenance
+	}
+	defer m.maintenanceMu.RUnlock()
+	count, err := storage.ArchiveCompletedTasks(ctx, m.db, domain.DefaultProfileID, time.Now().UTC())
+	if err == nil && count > 0 {
+		m.publish("tasks.updated", map[string]string{"thread_id": ""})
+	}
+	return err
+}
+
+// StartTaskArchiveScheduler scans before the first list request and then daily.
+func (m *Manager) StartTaskArchiveScheduler(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = 24 * time.Hour
+	}
+	scan := func() {
+		if err := m.ArchiveCompletedTasks(ctx); err != nil && !errors.Is(err, ErrMaintenance) && ctx.Err() == nil {
+			m.logger.WarnContext(ctx, "archive completed tasks", "error", err)
+		}
+	}
+	scan()
+	m.background.Go(func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				scan()
 			}
 		}
 	})

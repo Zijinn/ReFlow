@@ -9,8 +9,52 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
+
+func TestListModelsContracts(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("method = %s", r.Method)
+		}
+		switch r.URL.Path {
+		case "/proxy/api/tags":
+			if r.Header.Get("Authorization") != "" {
+				t.Error("unexpected authorization")
+			}
+			io.WriteString(w, `{"models":[{"name":" local "},{"model":"local"},{"model":"other:latest"}]}`)
+		case "/redirect/models":
+			http.Redirect(w, r, "/unexpected", http.StatusTemporaryRedirect)
+		case "/large/models":
+			io.WriteString(w, `{"data":[]}`+strings.Repeat(" ", maxModelListBytes))
+		case "/bad/models":
+			io.WriteString(w, `{"error":"secret"}`)
+		case "/slow/models":
+			<-r.Context().Done()
+		default:
+			t.Errorf("unexpected request: %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	client := server.Client()
+	items, err := ListModels(t.Context(), "ollama", server.URL+"/proxy/", "", client)
+	if err != nil || strings.Join(items, ",") != "local,other:latest" {
+		t.Fatalf("items=%v err=%v", items, err)
+	}
+	for path, code := range map[string]string{"redirect": "http_error", "large": "invalid_response", "bad": "invalid_response"} {
+		_, err := ListModels(t.Context(), "openai_compatible", server.URL+"/"+path, "secret", client)
+		if err == nil || ErrorCode(err) != code || strings.Contains(err.Error(), "secret") {
+			t.Fatalf("%s: %v", path, err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := ListModels(ctx, "openai_compatible", server.URL+"/slow", "", client); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("deadline: %v", err)
+	}
+}
 
 func TestPublicMessageDoesNotExposeProviderBody(t *testing.T) {
 	message := PublicMessage(&Error{

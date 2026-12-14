@@ -1,4 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog"
+import { QUICK_TASK_QUERY_KEY, TASK_QUERY_KEY } from "./workbench/taskQueryKeys"
 import { DifferencePreview } from "./workbench/DifferencePreview"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
@@ -18,6 +19,7 @@ import {
   Devices,
   DownloadSimple,
   LinkSimple,
+  ListChecks,
   Palette,
   PencilSimple,
   Plus,
@@ -115,7 +117,9 @@ interface PreferencesDialogProps {
   onDeleteAIProfile: (profileID: string) => void
 }
 
-export type PreferenceTab = "interface" | "tags" | "ai" | "sync" | "library" | "devices"
+export type PreferenceTab = "interface" | "tags" | "tasks" | "ai" | "sync" | "library" | "devices"
+
+const taskArchiveOptions = [0, 7, 15, 30, 60, 90]
 
 const tabs: Array<{
   id: PreferenceTab
@@ -137,6 +141,12 @@ const tabs: Array<{
     labelKey: "researchTags",
     descriptionKey: "tagsSettingsDescription",
     icon: Tag,
+  },
+  {
+    id: "tasks",
+    labelKey: "taskArchiveSettings",
+    descriptionKey: "taskAutoArchiveHint",
+    icon: ListChecks,
   },
   { id: "ai", labelKey: "aiAndLanguage", descriptionKey: "aiSettingsDescription", icon: Brain },
   { id: "sync", labelKey: "sync", descriptionKey: "syncSettingsDescription", icon: Cloud },
@@ -183,6 +193,19 @@ export function PreferencesDialog(props: PreferencesDialogProps) {
     queryFn: ({ signal }) => listPreferences(signal),
     enabled: props.open,
   })
+  const taskArchiveMutation = useMutation({
+    mutationFn: (days: number) => putPreference("task_archive_days", days),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["preferences"] }),
+        queryClient.invalidateQueries({ queryKey: QUICK_TASK_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: TASK_QUERY_KEY }),
+      ])
+    },
+  })
+  const taskArchiveDays = taskArchiveOptions.find(
+    (days) => days === preferencesQuery.data?.items?.task_archive_days,
+  ) ?? 15
   const retentionMutation = useMutation({
     mutationFn: (days: number) => putPreference("retention_days", days),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["preferences"] }),
@@ -624,6 +647,38 @@ export function PreferencesDialog(props: PreferencesDialogProps) {
                     />
                   )}
 
+                  {props.activeTab === "tasks" && (
+                    <section className="preference-section preference-section--row">
+                      <div>
+                        <h2>{t("taskAutoArchive")}</h2>
+                        {taskArchiveMutation.isError && (
+                          <p className="form-error" role="alert">{t("taskArchiveSaveFailed")}</p>
+                        )}
+                        {preferencesQuery.isError && (
+                          <p className="form-error" role="alert">{t("taskLoadFailed")}</p>
+                        )}
+                      </div>
+                      {preferencesQuery.isError ? (
+                        <button type="button" onClick={() => void preferencesQuery.refetch()}>
+                          {t("retry")}
+                        </button>
+                      ) : (
+                        <select
+                          className="select-input preference-language"
+                          aria-label={t("taskAutoArchive")}
+                          value={taskArchiveMutation.isPending ? taskArchiveMutation.variables : taskArchiveDays}
+                          disabled={preferencesQuery.isPending || taskArchiveMutation.isPending}
+                          onChange={(event) => taskArchiveMutation.mutate(Number(event.target.value))}
+                        >
+                          {taskArchiveOptions.map((days) => (
+                            <option key={days} value={days}>
+                              {days === 0 ? t("taskArchiveOff") : t("taskArchiveDays").replace("{days}", String(days))}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </section>
+                  )}
                   {props.activeTab === "ai" && (
                     <>
                       <section className="preference-section preference-section--automation">

@@ -5168,6 +5168,21 @@ button:disabled {
      上的任何一档都会让文字上下偏移几分之一像素，所以留字面值并写明理由。 */
   line-height: 1.25;
 }
+.ai-model-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: center;
+  margin-top: var(--space-8);
+}
+.ai-model-controls select {
+  min-width: 0;
+}
+@media (max-width: 480px) {
+  .ai-model-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .dialog-form > .field-hint {
   margin: var(--space-4) 0 0;
   line-height: var(--leading-ui);

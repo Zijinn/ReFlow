@@ -832,8 +832,7 @@ func UpdateTaskThread(ctx context.Context, db *sql.DB, profileID, id string, pat
 		args = append(args, *patch.Position)
 	}
 	if patch.Archived != nil {
-		sets = append(sets, "archived = ?")
-		args = append(args, boolToInt(*patch.Archived))
+		sets, args = appendTaskArchivePatch(sets, args, *patch.Archived)
 	}
 	if patch.MapMarkdown != nil {
 		trimmed := strings.TrimSpace(*patch.MapMarkdown)
@@ -1021,6 +1020,10 @@ func CreateTaskItem(ctx context.Context, db *sql.DB, profileID, threadID, title 
 		VALUES (?, ?, ?, ?, '', ?, NULL, '', ?, ?)`,
 		id, threadID, profileID, title, position, now, now); err != nil {
 		return domain.TaskItem{}, fmt.Errorf("create task item: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE task_threads SET archived = 0, restored_at = ?, updated_at = ?
+		WHERE profile_id = ? AND id = ? AND archived = 1`, now, now, profileID, threadID); err != nil {
+		return domain.TaskItem{}, fmt.Errorf("reopen task thread: %w", err)
 	}
 	if layerID != "" {
 		// The first placement of a card starts at 0 within the card, and it is the

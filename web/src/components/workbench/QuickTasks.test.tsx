@@ -76,6 +76,25 @@ beforeEach(() => {
 })
 
 describe("QuickTasks", () => {
+  it("restores an archived task into Completed even when the current list is empty", async () => {
+    const task = quickTask({ completed: true, completed_at: "2026-10-22T00:00:00Z" })
+    let archived = true
+    vi.mocked(api.listQuickTasks).mockImplementation((_, archiveOnly = false) => Promise.resolve({
+      items: archiveOnly === archived ? [{ ...task, archived }] : [],
+    }))
+    vi.mocked(api.updateQuickTask).mockImplementationOnce(() => {
+      archived = false
+      return Promise.resolve(task)
+    })
+    renderQuick()
+    fireEvent.click(await screen.findByRole("button", { name: "Archived tasks" }))
+    fireEvent.click(await screen.findByRole("button", { name: /Restore to completed/ }))
+    expect(await screen.findByText("No archived quick tasks.")).toBeInTheDocument()
+    expect(api.updateQuickTask).toHaveBeenCalledWith(task.id, { archived: false })
+    expect(await screen.findByText(task.title)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Completed\s*1/ })).toHaveAttribute("aria-expanded", "true")
+  })
+
   it("syncs with Apple Reminders from the split button", async () => {
     vi.mocked(api.getRemindersSyncStatus).mockResolvedValue({
       available: true,

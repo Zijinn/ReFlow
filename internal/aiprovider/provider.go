@@ -141,6 +141,107 @@ func SecureHTTPClient(policy feedcore.URLPolicy) *http.Client {
 	}
 }
 
+func providerHTTPError(status int, cause error) error {
+	failure := &Error{Code: "http_error", StatusCode: status, Retryable: status >= 500, Err: cause}
+	switch status {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		failure.Code = "authentication_error"
+	case http.StatusTooManyRequests:
+		failure.Code, failure.Retryable = "rate_limited", true
+	}
+	return failure
+}
+
+const maxModelListBytes = 2 << 20
+
+func ListModels(ctx context.Context, provider, endpoint, apiKey string, client *http.Client) ([]string, error) {
+	base, err := url.Parse(strings.TrimSpace(endpoint))
+	if err != nil || base.Hostname() == "" || base.User != nil || (base.Scheme != "http" && base.Scheme != "https") || base.RawQuery != "" || base.ForceQuery || base.Fragment != "" {
+		return nil, errors.New("AI models require an HTTP or HTTPS base URL without credentials, query or fragment")
+	}
+	path := strings.TrimRight(base.EscapedPath(), "/")
+	base.Path, base.RawPath = "", ""
+	var target string
+	switch provider {
+	case "openai_compatible":
+		target = base.String() + strings.TrimSuffix(path, "/chat/completions") + "/models"
+	case "ollama":
+		target = base.String() + strings.TrimSuffix(path, "/api/chat") + "/api/tags"
+	default:
+		return nil, errors.New("unsupported AI provider")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return nil, errors.New("invalid AI endpoint")
+	}
+	req.Header.Set("Accept", "application/json")
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
+	if client == nil {
+		client = SecureHTTPClient(feedcore.DefaultURLPolicy())
+	}
+	// Even a same-host redirect could send the key to a different service.
+	lookup := *client
+	lookup.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := lookup.Do(req)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil, context.DeadlineExceeded
+		}
+		return nil, &Error{Code: "network_error", Err: errors.New("model lookup failed")}
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, providerHTTPError(resp.StatusCode, errors.New("model lookup rejected"))
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxModelListBytes+1))
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, context.DeadlineExceeded
+	}
+	invalid := &Error{Code: "invalid_response", Err: errors.New("invalid model list")}
+	if err != nil || len(body) > maxModelListBytes {
+		return nil, invalid
+	}
+	var result struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+		Models []struct {
+			Name  string `json:"name"`
+			Model string `json:"model"`
+		} `json:"models"`
+	}
+	if json.Unmarshal(body, &result) != nil || (provider == "openai_compatible" && result.Data == nil) || (provider == "ollama" && result.Models == nil) {
+		return nil, invalid
+	}
+	items := make([]string, 0)
+	seen := make(map[string]bool)
+	add := func(name string) {
+		name = strings.TrimSpace(name)
+		if name != "" && !seen[name] && (apiKey == "" || !strings.Contains(name, apiKey)) {
+			seen[name] = true
+			items = append(items, name)
+		}
+	}
+	if provider == "openai_compatible" {
+		for _, m := range result.Data {
+			add(m.ID)
+		}
+	} else {
+		for _, m := range result.Models {
+			if strings.TrimSpace(m.Name) == "" {
+				add(m.Model)
+			} else {
+				add(m.Name)
+			}
+		}
+	}
+	return items, nil
+}
+
 type baseClient struct {
 	endpoint string
 	model    string
@@ -177,15 +278,7 @@ func (c baseClient) postJSON(ctx context.Context, route string, requestBody, res
 		if cause.Error() == "" {
 			cause = errors.New(http.StatusText(response.StatusCode))
 		}
-		code := "http_error"
-		retryable := response.StatusCode >= 500
-		if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
-			code = "authentication_error"
-		} else if response.StatusCode == http.StatusTooManyRequests {
-			code = "rate_limited"
-			retryable = true
-		}
-		return &Error{Code: code, StatusCode: response.StatusCode, Retryable: retryable, Err: cause}
+		return providerHTTPError(response.StatusCode, cause)
 	}
 	decoder := json.NewDecoder(io.LimitReader(response.Body, 10<<20))
 	if err := decoder.Decode(responseBody); err != nil {

@@ -10,13 +10,15 @@ import (
 )
 
 const PreferenceRetentionDays = "retention_days"
+const PreferenceTaskArchiveDays = "task_archive_days"
 const PreferenceCrossrefEmail = "crossref_email"
 
 // preferenceKeys whitelists the settings the API accepts so the key-value
 // table cannot grow arbitrary rows from a malformed client.
 var preferenceKeys = map[string]struct{}{
-	PreferenceRetentionDays: {},
-	PreferenceCrossrefEmail: {},
+	PreferenceRetentionDays:   {},
+	PreferenceTaskArchiveDays: {},
+	PreferenceCrossrefEmail:   {},
 }
 
 func IsPreferenceKey(key string) bool {

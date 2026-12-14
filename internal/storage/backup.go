@@ -103,40 +103,48 @@ func reenableRestoreForeignKeys(connection *sql.Conn) {
 func UpgradePortableDocument(document BackupDocument) BackupDocument {
 	if document.SchemaVersion >= 24 && document.SchemaVersion <= 27 {
 		if document.SchemaVersion < 27 {
-			document = upgradeSubscriptions(document)
+			document.Tables = append([]BackupTable(nil), document.Tables...)
+			for i := range document.Tables {
+				if t := &document.Tables[i]; t.Name == "subscriptions" {
+					appendBackupColumn(t, "is_archived", BackupValue{Kind: "integer"})
+				}
+			}
 		}
 		document.Tables = append(append([]BackupTable(nil), document.Tables...), BackupTable{
 			Name: "research_records", Columns: []string{"id", "profile_id", "paper_id", "kind", "title", "body", "reference", "entry_id", "created_at"}, Rows: [][]BackupValue{},
 		})
 		document.SchemaVersion = 28
 	}
+	if document.SchemaVersion == 28 {
+		document.Tables = append([]BackupTable(nil), document.Tables...)
+		for i := range document.Tables {
+			t := &document.Tables[i]
+			switch t.Name {
+			case "quick_tasks":
+				appendBackupColumn(t, "archived", BackupValue{Kind: "integer"})
+				fallthrough
+			case "task_threads":
+				appendBackupColumn(t, "restored_at", BackupValue{Kind: "text"})
+			}
+		}
+		document.SchemaVersion = 29
+	}
 	return document
 }
 
-func upgradeSubscriptions(document BackupDocument) BackupDocument {
-	if document.SchemaVersion < 24 || document.SchemaVersion > 26 {
-		return document
+func appendBackupColumn(t *BackupTable, name string, value BackupValue) {
+	t.Columns = append(append([]string(nil), t.Columns...), name)
+	if t.source != nil {
+		section := *t.source
+		section.defaults = append(append([]BackupValue(nil), section.defaults...), value)
+		t.source = &section
+		return
 	}
-	document.Tables = append([]BackupTable(nil), document.Tables...)
-	for i := range document.Tables {
-		t := &document.Tables[i]
-		if t.Name != "subscriptions" {
-			continue
-		}
-		t.Columns = append(append([]string(nil), t.Columns...), "is_archived")
-		if t.source != nil {
-			section := *t.source
-			section.addArchiveFlag = true
-			t.source = &section
-		}
-		rows := make([][]BackupValue, len(t.Rows))
-		for j, row := range t.Rows {
-			rows[j] = append(append([]BackupValue(nil), row...), BackupValue{Kind: "integer"})
-		}
-		t.Rows = rows
+	rows := make([][]BackupValue, len(t.Rows))
+	for j, row := range t.Rows {
+		rows[j] = append(append([]BackupValue(nil), row...), value)
 	}
-	document.SchemaVersion = 27
-	return document
+	t.Rows = rows
 }
 
 func RestoreBackup(ctx context.Context, db *sql.DB, document BackupDocument) error {

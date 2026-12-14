@@ -56,6 +56,10 @@ func TestPreviousReleaseBackupsRestoreThroughStaging(t *testing.T) {
    INSERT INTO subscriptions(id,profile_id,feed_id) VALUES('s',?,'f')`, domain.DefaultProfileID); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := old.Exec(`INSERT INTO quick_tasks(id,profile_id,title) VALUES('legacy',?,'legacy');
+		INSERT INTO task_threads(id,profile_id,name,archived) VALUES('legacy',?,'legacy',1)`, domain.DefaultProfileID, domain.DefaultProfileID); err != nil {
+		t.Fatal(err)
+	}
 	snap, err := ExportLibrarySnapshot(ctx, old)
 	if err != nil {
 		t.Fatal(err)
@@ -80,6 +84,12 @@ func TestPreviousReleaseBackupsRestoreThroughStaging(t *testing.T) {
 	}
 	if err = RestoreBackup(ctx, current, staged); err != nil {
 		t.Fatal(err)
+	}
+	if q, err := GetQuickTask(ctx, current, domain.DefaultProfileID, "legacy"); err != nil || q.Archived {
+		t.Fatal(q, err)
+	}
+	if !taskThread(t, ctx, current, "legacy").Archived {
+		t.Fatal("legacy thread lost archive state")
 	}
 	feeds, err := ListSubscriptions(ctx, current, domain.DefaultProfileID)
 	if err != nil || len(feeds) != 1 || feeds[0].Title != "Legacy" {

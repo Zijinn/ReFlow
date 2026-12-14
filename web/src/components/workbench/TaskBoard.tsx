@@ -1211,7 +1211,7 @@ export function TaskBoard(props: {
         <GanttToolbar window={gantt} />
       )}
       {body}
-      {(visible.length > 0 || (showArchived && archived.length > 0)) && (
+      {(visible.length > 0 || archived.length > 0) && (
         <footer className="wb-task-foot">
           <span className="wb-task-gate">
             <LockSimple size={13} aria-hidden="true" />

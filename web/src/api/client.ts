@@ -228,6 +228,13 @@ export function listAIProviders(signal?: AbortSignal): Promise<ListResponse<AIPr
   return request<ListResponse<AIProvider>>("/api/v1/ai/providers", { signal })
 }
 
+export function listAIModels(
+  input: Pick<CreateAIProfileInput, "provider" | "endpoint" | "allow_private_network"> & { profile_id?: string; api_key?: string },
+  signal: AbortSignal,
+): Promise<{ items: string[] }> {
+  return request("/api/v1/ai/models", { method: "POST", body: JSON.stringify(input), signal })
+}
+
 export function listAIProfiles(signal?: AbortSignal): Promise<ListResponse<AIProfile>> {
   return request<ListResponse<AIProfile>>("/api/v1/ai/profiles", { signal })
 }
@@ -1151,8 +1158,8 @@ export function deleteTaskStep(stepID: string): Promise<void> {
    扁平任务：只有标题、备注、日期窗口和完成时间，没有层与步。时间线和
    即时任务列表共用这一份读模型。 */
 
-export function listQuickTasks(signal?: AbortSignal): Promise<ListResponse<QuickTask>> {
-  return request<ListResponse<QuickTask>>("/api/v1/tasks/quick", { signal })
+export function listQuickTasks(signal?: AbortSignal, archived = false): Promise<ListResponse<QuickTask>> {
+  return request<ListResponse<QuickTask>>(`/api/v1/tasks/quick${archived ? "?archived=true" : ""}`, { signal })
 }
 
 export function createQuickTask(input: {
@@ -1179,6 +1186,7 @@ export function updateQuickTask(
     due_date?: string
     paper_id?: string | null
     completed?: boolean
+    archived?: false
     position?: number
   },
 ): Promise<QuickTask> {

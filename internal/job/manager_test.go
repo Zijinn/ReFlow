@@ -16,6 +16,61 @@ import (
 	"github.com/Zijinn/ReFlow/internal/storage"
 )
 
+func TestTaskArchiveScheduler(t *testing.T) {
+	ctx := t.Context()
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "reflow.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	hub := event.NewHub()
+	manager := NewManager(db, hub, nil, 1)
+	t.Cleanup(manager.Wait)
+	events, unsubscribe := hub.Subscribe()
+	defer unsubscribe()
+	seed := func() {
+		t.Helper()
+		task, err := storage.CreateQuickTask(ctx, db, domain.DefaultProfileID, "old", "", "", "", nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, `UPDATE quick_tasks SET completed_at = ? WHERE id = ?`, time.Now().UTC().AddDate(0, 0, -16).Format(time.RFC3339Nano), task.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seed()
+	if err := manager.EnterMaintenance(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	err = manager.ArchiveCompletedTasks(ctx)
+	manager.ExitMaintenance()
+	if !errors.Is(err, ErrMaintenance) {
+		t.Fatalf("expected maintenance to block scan, got %v", err)
+	}
+	manager.StartTaskArchiveScheduler(ctx, 20*time.Millisecond)
+	select {
+	case e := <-events:
+		if e.Type != "tasks.updated" {
+			t.Fatalf("unexpected startup event: %+v", e)
+		}
+	default:
+		t.Fatal("startup scan did not publish a refresh")
+	}
+	seed()
+	select {
+	case e := <-events:
+		if e.Type != "tasks.updated" {
+			t.Fatalf("unexpected scheduled event: %+v", e)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("scheduled scan did not publish a refresh")
+	}
+	items, err := storage.ListArchivedQuickTasks(ctx, db, domain.DefaultProfileID)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("archived tasks = %+v, err = %v", items, err)
+	}
+}
+
 func TestManagerCancelsRunningJob(t *testing.T) {
 	ctx := t.Context()
 	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "reflow.db"))

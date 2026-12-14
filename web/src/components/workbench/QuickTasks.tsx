@@ -1,6 +1,7 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
+  Archive,
   ArrowsClockwise,
   BellSimple,
   CalendarBlank,
@@ -129,6 +130,12 @@ export function QuickTasks(props: {
   const tasksQuery = useQuery({
     queryKey: QUICK_TASK_QUERY_KEY,
     queryFn: ({ signal }: { signal: AbortSignal }) => listQuickTasks(signal),
+  })
+  const [showArchived, setShowArchived] = useState(false)
+  const archiveQuery = useQuery({
+    queryKey: [...QUICK_TASK_QUERY_KEY, "archived"],
+    queryFn: ({ signal }) => listQuickTasks(signal, true),
+    enabled: showArchived,
   })
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: QUICK_TASK_QUERY_KEY })
@@ -737,6 +744,49 @@ export function QuickTasks(props: {
       <GanttToolbar window={gantt} />
 
       {body}
+      <section className="wb-tm-quick-done">
+        <button
+          type="button"
+          className="wb-tm-quick-done-toggle"
+          aria-expanded={showArchived}
+          onClick={() => setShowArchived(current => !current)}
+        >
+          <Archive size={14} aria-hidden="true" />
+          {t("taskQuickArchived")}
+        </button>
+        {showArchived && (archiveQuery.isError ? (
+          <div role="alert">
+            {t("taskLoadFailed")}
+            <button type="button" className="wb-btn" onClick={() => void archiveQuery.refetch()}>
+              {t("retry")}
+            </button>
+          </div>
+        ) : archiveQuery.isPending ? (
+          <span role="status">{t("loading")}</span>
+        ) : archiveQuery.data.items.length === 0 ? (
+          <span className="field-hint">{t("taskArchiveEmpty")}</span>
+        ) : (
+          <ul className="wb-tm-quick-list">
+            {archiveQuery.data.items.map(task => (
+              <li key={task.id} className="wb-tm-archive-row">
+                <span>{task.title} · <time dateTime={task.completed_at}>{new Date(task.completed_at).toLocaleDateString()}</time></span>
+                <button
+                  className="wb-btn"
+                  type="button"
+                  aria-label={`${t("taskRestoreCompleted")} · ${task.title}`}
+                  disabled={!online || updateMutation.isPending}
+                  onClick={() => updateMutation.mutate(
+                    { id: task.id, patch: { archived: false } },
+                    { onSuccess: () => setShowCompleted(true) },
+                  )}
+                >
+                  {t("taskRestoreCompleted")}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ))}
+      </section>
       <ConfirmDialog
         open={remindersPreview !== null}
         message={

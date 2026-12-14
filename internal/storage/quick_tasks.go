@@ -30,7 +30,7 @@ func scanQuickTask(row interface {
 	var paperID sql.NullString
 	var tagsJSON string
 	if err := row.Scan(&task.ID, &task.Title, &task.Notes, &tagsJSON, &task.StartDate, &task.DueDate,
-		&paperID, &task.CompletedAt, &task.Position); err != nil {
+		&paperID, &task.CompletedAt, &task.Position, &task.Archived); err != nil {
 		return domain.QuickTask{}, err
 	}
 	if paperID.Valid {
@@ -48,7 +48,7 @@ func scanQuickTask(row interface {
 	return task, nil
 }
 
-const quickTaskColumns = `id, title, notes, tags, start_date, due_date, paper_id, completed_at, position`
+const quickTaskColumns = `id, title, notes, tags, start_date, due_date, paper_id, completed_at, position, archived`
 
 func normalizeQuickTaskTags(tags []string) ([]string, error) {
 	normalized := make([]string, 0, len(tags))
@@ -104,9 +104,17 @@ func requireQuickTaskPaper(ctx context.Context, q rowQueryer, profileID, paperID
 // ListQuickTasks returns the flat 即时任务 list. Open tasks come first, then
 // completed ones, and each group keeps the order the owner chose.
 func ListQuickTasks(ctx context.Context, db *sql.DB, profileID string) ([]domain.QuickTask, error) {
+	return listQuickTasks(ctx, db, profileID, false)
+}
+
+func ListArchivedQuickTasks(ctx context.Context, db *sql.DB, profileID string) ([]domain.QuickTask, error) {
+	return listQuickTasks(ctx, db, profileID, true)
+}
+
+func listQuickTasks(ctx context.Context, db *sql.DB, profileID string, archived bool) ([]domain.QuickTask, error) {
 	rows, err := db.QueryContext(ctx, `SELECT `+quickTaskColumns+`
-		FROM quick_tasks WHERE profile_id = ?
-		ORDER BY CASE WHEN completed_at = '' THEN 0 ELSE 1 END, position, created_at`, profileID)
+		FROM quick_tasks WHERE profile_id = ? AND archived = ?
+		ORDER BY CASE WHEN completed_at = '' THEN 0 ELSE 1 END, position, created_at`, profileID, boolToInt(archived))
 	if err != nil {
 		return nil, fmt.Errorf("list quick tasks: %w", err)
 	}
@@ -285,10 +293,15 @@ func UpdateQuickTask(ctx context.Context, db *sql.DB, profileID, id string, patc
 				sets = append(sets, "completed_at = ?")
 				args = append(args, formatTime(time.Now().UTC()))
 			}
-		} else if current.CompletedAt != "" {
-			sets = append(sets, "completed_at = ?")
-			args = append(args, "")
+		} else {
+			sets = append(sets, "completed_at = '', archived = 0, restored_at = ''")
 		}
+	}
+	if patch.Archived != nil && (patch.Completed == nil || *patch.Completed) {
+		if *patch.Archived && !current.Completed && patch.Completed == nil {
+			return domain.QuickTask{}, taskValidationf(taskScopeQuickTask, "cannot archive an open task")
+		}
+		sets, args = appendTaskArchivePatch(sets, args, *patch.Archived)
 	}
 	if patch.Position != nil {
 		// New quick tasks are positioned with MIN(position)-1, so negative
