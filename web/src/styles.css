@@ -5263,7 +5263,7 @@ button:disabled {
 }
 .text-input:hover,
 .select-input:hover {
-  background: var(--surface-muted);
+  background-color: var(--surface-muted);
   border-color: transparent;
 }
 .text-input:focus-visible,
@@ -10977,8 +10977,8 @@ button:disabled {
   -webkit-appearance: none;
   padding-inline-end: calc(var(--space-5) + var(--space-8));
   background-image: var(--select-chevron);
-  background-position: right var(--space-5) center;
-  background-size: 12px 12px;
+  background-position: right var(--space-5) center, center;
+  background-size: 12px 12px, 100% 100%;
   background-repeat: no-repeat;
 }
 /* 悬停/按压那两层都要重述：上面 10714/10724 那两组共用一个 background-image 只写灰蒙，
