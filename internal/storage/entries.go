@@ -14,6 +14,12 @@ import (
 	"github.com/Zijinn/ReFlow/internal/domain"
 )
 
+// Archived subscriptions retain their folder ID for resubscription, but only active feeds belong to the folder.
+const activeFolderCondition = `s.folder_id = ? AND EXISTS (
+	SELECT 1 FROM active_subscriptions a
+	WHERE a.profile_id = s.profile_id AND a.feed_id = e.feed_id AND a.folder_id = s.folder_id
+)`
+
 type entryCursor struct {
 	PublishedAt string `json:"published_at"`
 	ID          string `json:"id"`
@@ -31,7 +37,7 @@ func ListEntries(ctx context.Context, db *sql.DB, filter domain.EntryFilter) (do
 	if aiLanguage == "" {
 		aiLanguage = "English"
 	}
-	args := []any{aiLanguage, aiLanguage, filter.ProfileID}
+	args := []any{filter.ProfileID}
 	joins := ""
 	conditions := []string{"s.profile_id = ?", "s.hide_from_timeline = 0"}
 	if filter.FeedID != "" {
@@ -39,7 +45,7 @@ func ListEntries(ctx context.Context, db *sql.DB, filter domain.EntryFilter) (do
 		args = append(args, filter.FeedID)
 	}
 	if filter.FolderID != "" {
-		conditions = append(conditions, "s.folder_id = ?")
+		conditions = append(conditions, activeFolderCondition)
 		args = append(args, filter.FolderID)
 	}
 	if filter.TagID != "" {
@@ -74,7 +80,13 @@ func ListEntries(ctx context.Context, db *sql.DB, filter domain.EntryFilter) (do
 		args = append(args, cursor.PublishedAt, cursor.PublishedAt, cursor.ID)
 	}
 
-	args = append(args, filter.Limit+1)
+	from := `
+		FROM entries e
+		JOIN feeds f ON f.id = e.feed_id
+		JOIN library_entry_memberships s ON s.entry_id = e.id
+		LEFT JOIN entry_states es ON es.entry_id = e.id AND es.profile_id = s.profile_id
+		` + joins + `
+		WHERE ` + strings.Join(conditions, " AND ")
 	query := `
 		SELECT e.id, e.feed_id, COALESCE(s.title_override, f.title), e.guid,
 			e.canonical_url, e.title, e.author, e.summary, e.published_at,
@@ -90,17 +102,12 @@ func ListEntries(ctx context.Context, db *sql.DB, filter domain.EntryFilter) (do
 				ORDER BY ar.created_at DESC LIMIT 1),
 			COALESCE(es.is_read, 0), COALESCE(es.is_starred, 0),
 			COALESCE(es.is_read_later, 0), COALESCE(es.updated_at, e.discovered_at),
-			(SELECT GROUP_CONCAT(et.tag_id) FROM entry_tags et WHERE et.entry_id = e.id)
-		FROM entries e
-		JOIN feeds f ON f.id = e.feed_id
-		JOIN library_entry_memberships s ON s.entry_id = e.id
-		LEFT JOIN entry_states es ON es.entry_id = e.id AND es.profile_id = s.profile_id
-		` + joins + `
-		WHERE ` + strings.Join(conditions, " AND ") + `
+			(SELECT GROUP_CONCAT(et.tag_id) FROM entry_tags et WHERE et.entry_id = e.id)` + from + `
 		ORDER BY e.published_at DESC, e.id DESC
 		LIMIT ?`
 
-	rows, err := db.QueryContext(ctx, query, args...)
+	pageArgs := append([]any{aiLanguage, aiLanguage}, args...)
+	rows, err := db.QueryContext(ctx, query, append(pageArgs, filter.Limit+1)...)
 	if err != nil {
 		return domain.EntryPage{}, fmt.Errorf("list entries: %w", err)
 	}
@@ -127,6 +134,27 @@ func ListEntries(ctx context.Context, db *sql.DB, filter domain.EntryFilter) (do
 			return domain.EntryPage{}, err
 		}
 		page.NextCursor = &cursor
+		if filter.Since != nil && filter.Cursor == "" {
+			// Today's overview spans every matching page, without fetching article bodies.
+			counts, err := db.QueryContext(ctx, `
+				SELECT e.feed_id, COALESCE(s.title_override, f.title), COUNT(*),
+					SUM(CASE WHEN COALESCE(es.is_read, 0) = 0 THEN 1 ELSE 0 END)`+from+`
+				GROUP BY e.feed_id ORDER BY e.feed_id`, args...)
+			if err != nil {
+				return domain.EntryPage{}, fmt.Errorf("count matching entries: %w", err)
+			}
+			defer counts.Close()
+			for counts.Next() {
+				var source domain.EntrySourceCount
+				if err := counts.Scan(&source.FeedID, &source.Title, &source.Total, &source.Unread); err != nil {
+					return domain.EntryPage{}, err
+				}
+				page.SourceCounts = append(page.SourceCounts, source)
+			}
+			if err := counts.Err(); err != nil {
+				return domain.EntryPage{}, err
+			}
+		}
 	}
 	return page, nil
 }
@@ -142,7 +170,7 @@ func MarkEntriesRead(ctx context.Context, db *sql.DB, filter domain.EntryFilter)
 		args = append(args, filter.FeedID)
 	}
 	if filter.FolderID != "" {
-		conditions = append(conditions, "s.folder_id = ?")
+		conditions = append(conditions, activeFolderCondition)
 		args = append(args, filter.FolderID)
 	}
 	if filter.TagID != "" {

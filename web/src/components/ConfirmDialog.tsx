@@ -27,14 +27,13 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
           <p className="confirm-dialog__message">{props.message}</p>
           <div className="dialog-actions">
             <Dialog.Close asChild>
-              <button className="button button--secondary" type="button">
+              <button className="button button--secondary" type="button" autoFocus>
                 {t("cancel")}
               </button>
             </Dialog.Close>
             <button
               className="button button--danger"
               type="button"
-              autoFocus
               onClick={props.onConfirm}
             >
               {t("confirm")}

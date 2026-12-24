@@ -51,6 +51,25 @@ describe("epoch-bound offline reading database", () => {
     expect(patches()).toHaveLength(1)
   })
 
+  it("updates only the matching offline summary for read changes on later pages", async () => {
+    const key = database.entryPageCacheKey("today", "")
+    const other = database.entryPageCacheKey("today", "unrelated")
+    const next = database.entryPageCacheKey("today", "", "page2")
+    const summary = {
+      items: [], next_cursor: "page2",
+      source_counts: [{ feed_id: "feed-1", title: "Feed", total: 65, unread: 65 }],
+    }
+    await database.writeCache(key, summary)
+    await database.writeCache(other, summary)
+    await database.writeCache(next, page, database.getGeneration(), key)
+    for (const id of ["read", "duplicate"]) {
+      await database.enqueueStateMutation({ ...mutation(id), patch: { is_read: true } })
+    }
+    expect((await database.readCache<EntryPage>(key))?.source_counts?.[0]?.unread).toBe(64)
+    expect((await database.readCache<EntryPage>(other))?.source_counts?.[0]?.unread).toBe(65)
+    expect((await database.readCache<EntryPage>(next))?.items[0]?.state.is_read).toBe(true)
+  })
+
   it("preserves same-epoch creation ordering and coalesces overlapping flushes", async () => {
     await database.enqueueStateMutation(mutation("later", 2))
     await database.enqueueStateMutation(mutation("earlier", 1))

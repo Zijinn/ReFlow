@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { APIError, getAIChat, getJob, startAIDailyDigest } from "../../api/client"
 import type { AIProfile, Job, ResearchPaper } from "../../api/types"
+import { useLocalDay } from "../../lib/useLocalDay"
 import { useTranslation } from "../../lib/i18n"
 import { daysUntil, formatDeadline, parseDeadline } from "./utils"
 
@@ -391,7 +392,9 @@ export function DailyDigestCard(props: {
 }) {
   const { locale, t } = useTranslation()
   const { onRegisterRun, onStateChange } = props
-  const [text, setText] = useState<string | null>(() => readCache())
+  const dayStart = useLocalDay()
+  const [briefing, setBriefing] = useState(() => ({ dayStart, text: readCache() }))
+  const text = briefing.dayStart === dayStart ? briefing.text : null
   const [running, setRunning] = useState(false)
   const [failure, setFailure] = useState<DigestFailure | null>(null)
   const runIDRef = useRef(0)
@@ -408,20 +411,21 @@ export function DailyDigestCard(props: {
   const language = locale === "zh-CN" ? "Simplified Chinese" : "English"
 
   const stats = useMemo(() => {
+    const today = new Date(dayStart)
     let dueSoon = 0
     let overdue = 0
     const deadlines: { paper: ResearchPaper; date: Date }[] = []
     for (const paper of props.papers) {
       const date = parseDeadline(paper.deadline)
       if (!date) continue
-      const days = daysUntil(date)
+      const days = daysUntil(date, today)
       if (days < 0) overdue += 1
       else if (days <= 7) dueSoon += 1
       if (days <= 7) deadlines.push({ paper, date })
     }
     deadlines.sort((a, b) => a.date.getTime() - b.date.getTime())
     return { dueSoon, overdue, deadlines: deadlines.slice(0, 2) }
-  }, [props.papers])
+  }, [props.papers, dayStart])
 
   const run = useCallback(async () => {
     const profileID = activeProfile?.id
@@ -455,7 +459,8 @@ export function DailyDigestCard(props: {
         setFailure({ key: "digestEmpty", detail: null })
         return
       }
-      setText(answer)
+      if (new Date().setHours(0, 0, 0, 0) !== dayStart) return
+      setBriefing({ dayStart, text: answer })
       // The raw model string is cached verbatim — JSON or prose — so the
       // cache keeps both render shapes without a second stored form.
       writeCache(answer)
@@ -465,7 +470,7 @@ export function DailyDigestCard(props: {
     } finally {
       if (runIDRef.current === runID) setRunning(false)
     }
-  }, [activeProfile?.id, language])
+  }, [activeProfile?.id, language, dayStart])
 
   // A profile list arrives asynchronously, so this can only fire once AI is
   // actually configured — and once per mount at that. The kick is scheduled

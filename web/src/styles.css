@@ -172,6 +172,8 @@
      后最坏一档 5.13，四套危险/警示面全部 ≥4.8。 */
   --danger: #c43f37;
   --danger-strong: #ae2f28;
+  --article-unread: #2268cc;
+  --article-star: #b26a00;
   --warning: #9c5810;
   --warning-strong: #844a08;
   /* 实心危险/警示面和 --accent-solid 同一套规则：字与底成对派生，
@@ -514,6 +516,8 @@
      --accent / --accent-strong 派生，而这两枚令牌已经按主题翻面。 */
   --ring-hairline: inset 0 0 0 0.5px rgb(255 255 255 / 0.09);
   --danger: #ff8f9c;
+  --article-unread: #79bdff;
+  --article-star: #ffcb61;
   --warning: #f1be68;
   /* 深色的基础档本来就是"淡面"，做文字已经 8.62 / 10.98:1，直接别名过去 */
   --danger-strong: var(--danger);
@@ -1428,12 +1432,8 @@ button:disabled {
   border: 0;
   cursor: pointer;
 }
-/* 已读态的字号/颜色档全部写在文件后部 .timeline-entry h2 那一节之后——那里才是
-   标题权重的最终裁决点。未读圆点不在这里管：真实契约是 .timeline-entry::before，
-   已读态由后面那条 .timeline-entry--read::before { display: none } 收掉。
-   （原先这里挂的是 .timeline-entry--read .unread-dot，而 .unread-dot 从没出现在
-   TimelinePane.tsx 里，是一条永远命不中的死规则。） */
 .timeline-entry__meta {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1455,12 +1455,21 @@ button:disabled {
 .timeline-entry__meta time {
   flex: 0 0 auto;
 }
+/* Anchor the marker inside the button so both scroll and reader panes keep it visible. */
 .unread-dot {
-  width: 6px;
-  height: 6px;
-  flex: 0 0 6px;
-  background: var(--accent);
+  position: absolute;
+  inset-inline-start: -15px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: var(--space-4);
+  height: var(--space-4);
+  background: var(--article-unread);
   border-radius: var(--radius-full);
+}
+@media (forced-colors: active) {
+  .unread-dot {
+    border: 2px solid ButtonText;
+  }
 }
 .timeline-entry h2 {
   display: -webkit-box;
@@ -1522,13 +1531,22 @@ button:disabled {
   opacity: 1;
 }
 .entry-star:hover,
-.entry-star--active {
-  color: var(--warning-strong);
-  background: color-mix(in srgb, var(--warning) 12%, transparent);
+.entry-star--active,
+.reader-star.icon-button--active {
+  color: var(--article-star);
+  background-color: rgb(236 164 40 / 14%);
+}
+.entry-star--active:hover {
+  background-color: rgb(236 164 40 / 24%);
 }
 .entry-star svg {
   width: 16px;
   height: 16px;
+}
+.timeline-entry .entry-star--active svg,
+.reader-star.icon-button--active svg {
+  width: 21px;
+  height: 21px;
 }
 .timeline-entry--compact {
   min-height: 68px;
@@ -3509,21 +3527,6 @@ button:disabled {
   background-color: color-mix(in srgb, var(--accent) 10%, transparent);
   background-image: linear-gradient(var(--fill-pressed), var(--fill-pressed));
 }
-/* Unread dot lives in the left gutter, outside the text column. */
-.timeline-entry::before {
-  position: absolute;
-  top: 20px;
-  left: -11px;
-  display: block;
-  width: 7px;
-  height: 7px;
-  background: var(--accent);
-  border-radius: var(--radius-full);
-  content: "";
-}
-.timeline-entry--read::before {
-  display: none;
-}
 .timeline-entry__feed-icon {
   display: grid;
   width: 15px;
@@ -3569,7 +3572,7 @@ button:disabled {
 }
 .timeline-entry__main {
   align-self: stretch;
-  padding: var(--space-7) var(--space-6);
+  padding: var(--space-7) var(--space-6) var(--space-7) var(--space-10);
 }
 .timeline-entry__meta {
   justify-content: flex-start;
@@ -3596,8 +3599,11 @@ button:disabled {
    :not(.timeline-entry--selected) 是必需的而不是保险：点开一条就把它标成已读，
    正在读的那一行如果跟着变灰，选中态就被已读态吃掉了。 */
 .timeline-entry--read:not(.timeline-entry--selected) h2 {
-  color: var(--text-secondary);
+  color: var(--text-tertiary);
   font-weight: var(--fw-regular);
+}
+.timeline-entry--read.timeline-entry--selected h2 {
+  font-weight: var(--fw-medium);
 }
 .timeline-entry--read:not(.timeline-entry--selected) .timeline-entry__meta,
 .timeline-entry--read:not(.timeline-entry--selected) .timeline-entry__feed,
@@ -3796,7 +3802,7 @@ button:disabled {
 .app-shell--reader-open .timeline-entry--magazine,
 .app-shell--reader-open .timeline-entry--image {
   grid-template-columns: minmax(0, 1fr) 30px;
-  grid-template-areas: none;
+  grid-template-areas: "main star";
   min-height: auto;
   overflow: hidden;
   border: 0;
@@ -3847,7 +3853,7 @@ button:disabled {
   display: none;
 }
 .app-shell--reader-open .timeline-entry__main {
-  padding: var(--space-6) var(--space-5) var(--space-6) var(--space-6);
+  padding: var(--space-6) var(--space-5) var(--space-6) var(--space-10);
 }
 .app-shell--reader-open .timeline-entry__meta {
   margin-bottom: var(--space-3);
@@ -4356,7 +4362,7 @@ button:disabled {
     border-radius: var(--radius-md);
   }
   .timeline-entry__main {
-    padding: var(--space-8) var(--space-4) var(--space-7) var(--space-2);
+    padding: var(--space-8) var(--space-4) var(--space-7) var(--space-10);
   }
   .timeline-entry__meta {
     flex-wrap: wrap;

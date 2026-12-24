@@ -75,3 +75,37 @@ func TestSearchFallsBackToLIKEForShortTokens(t *testing.T) {
 		}
 	}
 }
+
+func TestTodaySummaryMatchesFilteredBulkRead(t *testing.T) {
+	ctx := context.Background()
+	db := newResearchTestDB(t)
+	now := time.Now().UTC()
+	since := now.Add(-time.Hour)
+	feed := domain.ParsedFeed{Title: "Journal", Format: "rss"}
+	for i, title := range []string{"Markets today", "Markets analysis", "Other news", "Markets yesterday"} {
+		published := now.Add(-time.Duration(i) * time.Minute)
+		if i == 3 {
+			published = now.Add(-24 * time.Hour)
+		}
+		feed.Entries = append(feed.Entries, domain.ParsedEntry{Title: title, PublishedAt: published, ContentHash: title, PlainText: title})
+	}
+	if _, err := SaveNewFeed(ctx, db, domain.DefaultProfileID, "https://example.com/markets", "https://example.com/markets", feed, nil, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	filter := domain.EntryFilter{Since: &since, Query: "Markets", Limit: 1}
+	page, err := ListEntries(ctx, db, filter)
+	if err != nil || len(page.Items) != 1 || len(page.SourceCounts) != 1 || page.SourceCounts[0].Total != 2 || page.SourceCounts[0].Unread != 2 {
+		t.Fatalf("unexpected filtered summary: %+v, %v", page, err)
+	}
+	if n, err := MarkEntriesRead(ctx, db, filter); err != nil || n != 2 {
+		t.Fatalf("updated %d: %v", n, err)
+	}
+	page, err = ListEntries(ctx, db, filter)
+	if err != nil || len(page.SourceCounts) != 1 || page.SourceCounts[0].Unread != 0 {
+		t.Fatalf("incorrect unread summary: %+v, %v", page, err)
+	}
+	remaining, err := ListEntries(ctx, db, domain.EntryFilter{State: "unread"})
+	if err != nil || len(remaining.Items) != 2 {
+		t.Fatalf("unexpected remaining unread: %+v, %v", remaining, err)
+	}
+}

@@ -107,6 +107,35 @@ describe("Sidebar rename menus", () => {
 })
 
 describe("Sidebar folder interactions", () => {
+  it("omits the unread badge only for feeds hidden from the timeline", () => {
+    renderSidebar({
+      subscriptions: [
+        subscription,
+        {
+          ...subscription,
+          id: "hidden",
+          feed_id: "hidden",
+          title: "Hidden feed",
+          hide_from_timeline: true,
+        },
+      ],
+    })
+    expect(screen.getByRole("button", { name: "Hidden feed" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Example feed2" })).toBeInTheDocument()
+  })
+
+  it("counts only visible direct subscriptions in the folder's read scope", () => {
+    renderSidebar({
+      folders: [folder, nestedFolder],
+      subscriptions: [
+        { ...subscription, folder_id: nestedFolder.id },
+        { ...subscription, id: "hidden", feed_id: "hidden", hide_from_timeline: true },
+      ],
+    })
+    expect(screen.getByRole("button", { name: "Research0" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Papers2" })).toBeInTheDocument()
+  })
+
   it("selects a folder and toggles it when its main row is clicked", () => {
     const onScopeChange = vi.fn()
     renderSidebar({ onScopeChange })
@@ -375,6 +404,7 @@ describe("Sidebar workbench modules and density", () => {
 function renderSidebar(overrides: {
   appView?: "reader" | "workbench"
   folders?: Folder[]
+  subscriptions?: Subscription[]
   actions?: ReactNode
   onRenameFeed?: (feedID: string, name: string) => void
   onRenameFolder?: (folderID: string, name: string) => void
@@ -391,7 +421,7 @@ function renderSidebar(overrides: {
       appView={overrides.appView ?? "reader"}
       onAppViewChange={vi.fn()}
       scope={{ kind: "all", title: "All feeds" }}
-      subscriptions={[subscription]}
+      subscriptions={overrides.subscriptions ?? [subscription]}
       folders={overrides.folders ?? [folder]}
       tags={[]}
       savedFilters={[]}

@@ -11,12 +11,15 @@ import {
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { useEffect, useMemo, useRef, useState } from "react"
 
-import type { Entry, LibraryScope, Subscription, ViewMode } from "../api/types"
+import type { Entry, EntrySourceCount, LibraryScope, Subscription, ViewMode } from "../api/types"
 import { localizedScopeTitle, useTranslation, type Locale, type Translator } from "../lib/i18n"
 import { formatAuthors } from "../lib/metadata"
 
 interface TimelinePaneProps {
   scope: LibraryScope
+  search: string
+  onClearSearch: () => void
+  sourceCounts?: EntrySourceCount[]
   entries: Entry[]
   subscriptions: Subscription[]
   selectedEntryID: string | null
@@ -26,6 +29,7 @@ interface TimelinePaneProps {
   hasNextPage: boolean
   error: Error | null
   markReadPending: boolean
+  markReadDisabled?: boolean
   refreshPending: boolean
   onScopeChange: (scope: LibraryScope) => void
   onSelect: (entryID: string) => void
@@ -49,6 +53,9 @@ export function TimelinePane(props: TimelinePaneProps) {
       ),
     [props.subscriptions],
   )
+  const searching = Boolean(props.search.trim())
+  const firstRun = !searching && props.subscriptions.length === 0 &&
+    (props.scope.kind === "today" || props.scope.kind === "all")
   const selectedFeedID = props.scope.kind === "feed" ? props.scope.id : null
   // A per-feed view mode overrides the global preference while that feed is the
   // active scope. Without this the context-menu choice persisted but never
@@ -142,7 +149,7 @@ export function TimelinePane(props: TimelinePaneProps) {
             type="button"
             aria-label={t("markAllRead")}
             title={t("markAllRead")}
-            disabled={props.entries.length === 0 || props.markReadPending}
+            disabled={props.entries.length === 0 || props.markReadPending || props.markReadDisabled || Boolean(props.error)}
             onClick={props.onMarkAllRead}
           >
             {props.markReadPending ? <CircleNotch className="spin" /> : <CheckSquare />}
@@ -154,8 +161,8 @@ export function TimelinePane(props: TimelinePaneProps) {
           </button>
         </div>
       </div>
-      {props.scope.kind === "today" && (
-        <TodayOverview entries={props.entries} subscriptions={props.subscriptions} />
+      {props.scope.kind === "today" && props.entries.length > 0 && !props.error && (
+        <TodayOverview entries={props.entries} sourceCounts={props.sourceCounts} />
       )}
       {props.isLoading ? (
         <TimelineSkeleton />
@@ -170,33 +177,54 @@ export function TimelinePane(props: TimelinePaneProps) {
         </div>
       ) : props.entries.length === 0 ? (
         <div className="timeline__empty">
-          {props.scope.kind === "saved" ? (
+          {searching ? (
+            <>
+              <Books aria-hidden="true" weight="duotone" />
+              <h2>{t("searchEmpty")}</h2>
+              <p>{t("emptySearchHint")}</p>
+            </>
+          ) : firstRun ? (
+            <>
+              <Books aria-hidden="true" weight="duotone" />
+              <h2>{t("readingTrailStarts")}</h2>
+              <p>{t("addFeedOrImport")}</p>
+            </>
+          ) : props.scope.kind === "saved" ? (
             <>
               <Star aria-hidden="true" weight="duotone" />
               <h2>{t("savedEmpty")}</h2>
               <p>{t("savedEmptyHint")}</p>
-              <button
-                className="button button--primary"
-                type="button"
-                onClick={() => props.onScopeChange({ kind: "all", title: "All feeds" })}
-              >
-                {t("browseAll")}
-              </button>
+            </>
+          ) : props.scope.kind === "unread" ? (
+            <>
+              <CheckSquare aria-hidden="true" weight="duotone" />
+              <h2>{t("caughtUp")}</h2>
+              <p>{t("unreadWillAppear")}</p>
             </>
           ) : (
             <>
-              {props.scope.kind === "unread" ? (
-                <CheckSquare aria-hidden="true" weight="duotone" />
-              ) : (
-                <Books aria-hidden="true" weight="duotone" />
-              )}
-              <h2>{props.scope.kind === "unread" ? t("caughtUp") : t("readingTrailStarts")}</h2>
-              <p>{props.scope.kind === "unread" ? t("unreadWillAppear") : t("addFeedOrImport")}</p>
-              <button className="button button--primary" type="button" onClick={props.onAdd}>
-                <Plus />
-                {t("addFeed")}
-              </button>
+              <Books aria-hidden="true" weight="duotone" />
+              <h2>{t(props.scope.kind === "today" ? "todayEmpty" : "scopeEmpty")}</h2>
+              <p>{t(props.scope.kind === "folder" ? "folderDirectHint" : "feedEmptyHint")}</p>
             </>
+          )}
+          {searching ? (
+            <button className="button button--primary" type="button" onClick={props.onClearSearch}>
+              {t("clearArticleSearch")}
+            </button>
+          ) : firstRun || props.scope.kind === "all" ? (
+            <button className="button button--primary" type="button" onClick={props.onAdd}>
+              <Plus />
+              {t("addFeed")}
+            </button>
+          ) : (
+            <button
+              className="button button--primary"
+              type="button"
+              onClick={() => props.onScopeChange({ kind: "all", title: "All feeds" })}
+            >
+              {t("browseAll")}
+            </button>
           )}
         </div>
       ) : (
@@ -270,14 +298,15 @@ function TimelineEntry({
     <article
       className={`timeline-entry timeline-entry--${viewMode}${hasImage ? " timeline-entry--has-image" : ""}${selected ? " timeline-entry--selected" : ""}${entry.state.is_read ? " timeline-entry--read" : ""}`}
     >
-      {hasImage && <TimelineEntryImage entry={entry} onFailed={() => setLeadImageFailed(true)} />}
       <button
         className="timeline-entry__main"
         type="button"
         aria-current={selected ? "true" : undefined}
+        aria-description={entry.state.is_read ? t("articleRead") : t("unread")}
         onClick={onSelect}
       >
         <div className="timeline-entry__meta">
+          {!entry.state.is_read && <span className="unread-dot" aria-hidden="true" />}
           <span className="timeline-entry__feed">
             {showFeedIcon && <TimelineFeedIcon entry={entry} iconURL={feedIconURL} />}
             {entry.feed_title}
@@ -308,9 +337,11 @@ function TimelineEntry({
           </span>
         )}
       </button>
+      {hasImage && <TimelineEntryImage entry={entry} onFailed={() => setLeadImageFailed(true)} />}
       <button
         className={entry.state.is_starred ? "entry-star entry-star--active" : "entry-star"}
         type="button"
+        aria-pressed={entry.state.is_starred}
         aria-label={entry.state.is_starred ? t("removeStar") : t("starArticle")}
         title={entry.state.is_starred ? t("removeStar") : t("starArticle")}
         onClick={onToggleStar}
@@ -363,20 +394,30 @@ function TimelineFeedIcon({ entry, iconURL }: { entry: Entry; iconURL: string | 
   )
 }
 
-function TodayOverview({
-  entries,
-  subscriptions,
-}: {
+function TodayOverview({ entries, sourceCounts }: {
   entries: Entry[]
-  subscriptions: Subscription[]
+  sourceCounts?: EntrySourceCount[]
 }) {
   const { t } = useTranslation()
-  const unread = entries.filter((entry) => !entry.state.is_read).length
-  const activeSources = subscriptions.filter((subscription) => subscription.unread_count > 0)
-  const topSources = [...activeSources]
-    .sort((left, right) => right.unread_count - left.unread_count)
+  const sources = useMemo(() => {
+    if (sourceCounts) return sourceCounts
+    const counts = new Map<string, EntrySourceCount>()
+    for (const entry of entries) {
+      const source = counts.get(entry.feed_id) ?? {
+        feed_id: entry.feed_id, title: entry.feed_title, total: 0, unread: 0,
+      }
+      source.total++
+      if (!entry.state.is_read) source.unread++
+      counts.set(entry.feed_id, source)
+    }
+    return [...counts.values()]
+  }, [entries, sourceCounts])
+  const unread = sources.reduce((sum, source) => sum + source.unread, 0)
+  const total = sources.reduce((sum, source) => sum + source.total, 0)
+  const topSources = sources.filter((source) => source.unread > 0)
+    .sort((left, right) => right.unread - left.unread)
     .slice(0, 5)
-  const peakUnread = Math.max(1, ...topSources.map((source) => source.unread_count))
+  const peakUnread = topSources[0]?.unread ?? 1
   return (
     <section className="today-overview" aria-label={t("dailySignal")}>
       <div className="daily-signal">
@@ -393,11 +434,11 @@ function TodayOverview({
         <dl>
           <div>
             <dt>{t("stories")}</dt>
-            <dd>{entries.length}</dd>
+            <dd>{total}</dd>
           </div>
           <div>
             <dt>{t("sources")}</dt>
-            <dd>{activeSources.length}</dd>
+            <dd>{sources.length}</dd>
           </div>
           <div>
             <dt>{t("unread")}</dt>
@@ -416,17 +457,17 @@ function TodayOverview({
         {topSources.length > 0 ? (
           <div className="source-overview__list">
             {topSources.map((source) => (
-              <div className="source-overview__row" key={source.id}>
+              <div className="source-overview__row" key={source.feed_id}>
                 <span className="source-overview__mark">
                   {source.title.slice(0, 1).toUpperCase()}
                 </span>
                 <strong>{source.title}</strong>
                 <span className="source-overview__bar">
                   <i
-                    style={{ width: `${Math.max(8, (source.unread_count / peakUnread) * 100)}%` }}
+                    style={{ width: `${Math.max(8, (source.unread / peakUnread) * 100)}%` }}
                   />
                 </span>
-                <small>{source.unread_count}</small>
+                <small>{source.unread}</small>
               </div>
             ))}
           </div>

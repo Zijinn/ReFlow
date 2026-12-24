@@ -197,6 +197,22 @@ describe("DailyDigestCard without AI", () => {
     expect(useToastStore.getState().toasts).toEqual([])
   })
 
+  it("updates deadline counts on wake without requesting an AI briefing", () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    try {
+      vi.setSystemTime(new Date(2026, 2, 15, 23, 59))
+      renderCard({ profiles: [], papers: [paper({ deadline: "2026-03-15" })] })
+      const values = () => [...document.querySelectorAll(".wb-daily dl dd")].map(node => node.textContent)
+      expect(values()).toEqual(["1", "1", "0"])
+      vi.setSystemTime(new Date(2026, 2, 16, 8))
+      act(() => { window.dispatchEvent(new Event("focus")) })
+      expect(values()).toEqual(["1", "0", "1"])
+      expect(api.startAIDailyDigest).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("counts deadlines locally, with the stats block outside the component", () => {
     renderCard({
       profiles: [],

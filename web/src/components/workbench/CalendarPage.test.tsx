@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { QuickTask, ResearchPaper, TaskThread } from "../../api/types"
@@ -12,8 +12,7 @@ const TODAY = new Date(2026, 2, 15, 12)
 
 beforeEach(() => {
   useReaderStore.setState({ locale: "en-US" })
-  // Only Date is faked: React's scheduler keeps using the real timers.
-  vi.useFakeTimers({ toFake: ["Date"] })
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] })
   vi.setSystemTime(TODAY)
 })
 
@@ -214,6 +213,45 @@ describe("CalendarPage", () => {
     expect(screen.getByText("Later").parentElement?.className).toBe("wb-cal-event")
   })
 
+  it("refreshes the highlight and deadline at local midnight without changing the month", () => {
+    vi.setSystemTime(new Date(2026, 2, 31, 23, 59, 59))
+    render(<CalendarPage papers={[paper({ deadline: "2026-04-01" })]} onSelectPaper={vi.fn()} />)
+    const grid = screen.getByRole("group", { name: "March 2026" })
+    const chip = within(grid).getByRole("button", { name: /Submitted Paper/ })
+    expect(chip).toHaveClass("wb-cal-event--soon")
+    expect(chip.title).toContain("1 d left")
+
+    act(() => { vi.advanceTimersByTime(1000) })
+    expect(screen.getByRole("heading", { name: "March 2026" })).toBeInTheDocument()
+    expect(chip.closest(".wb-cal-cell")).toHaveClass("wb-cal-cell--today")
+    expect(chip).toHaveClass("wb-cal-event--today")
+    expect(chip.title).toContain("Due today")
+
+    act(() => { vi.advanceTimersByTime(86_400_000) })
+    expect(chip).toHaveClass("wb-cal-event--overdue")
+    expect(chip.title).toContain("1 d overdue")
+  })
+
+  it.each(["focus", "visibilitychange"])("catches up on %s and preserves the browsed month", (event) => {
+    const { unmount } = render(
+      <CalendarPage papers={[paper({ deadline: "2026-03-31" })]} onSelectPaper={vi.fn()} />,
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Next month" }))
+    const target = event === "focus" ? window : document
+    vi.setSystemTime(new Date(2026, 2, 31, 23, 59, 59))
+    fireEvent(target, new Event(event))
+    const grid = screen.getByRole("group", { name: "April 2026" })
+    const chip = within(grid).getByRole("button", { name: /Submitted Paper/ })
+    expect(chip.closest(".wb-cal-cell")).toHaveClass("wb-cal-cell--today")
+    expect(chip.title).toContain("Due today")
+
+    act(() => { vi.advanceTimersByTime(1000) })
+    expect(chip.title).toContain("1 d overdue")
+    unmount()
+    fireEvent(target, new Event(event))
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it("hides archived threads and normalises reversed ranges", () => {
     render(
       <CalendarPage
@@ -348,6 +386,6 @@ describe("CalendarPage", () => {
 })
 
 afterEach(() => {
-  vi.useRealTimers()
   cleanup()
+  vi.useRealTimers()
 })

@@ -55,6 +55,8 @@ import * as api from "../api/client"
 // 真实调用方（AppShell）是这样管的：open 是一个 state，onOpenChange 会把它关掉。
 // 测试里也必须这样，否则"改名按 Esc 会不会把整页设置一起带走"这种冒泡缺陷在
 // 常量 open={true} 下根本暴露不出来。
+const revokeTestDevice = vi.fn()
+
 function Harness() {
   const [open, setOpen] = useState(true)
   const [activeTab, setActiveTab] = useState<PreferenceTab>("interface")
@@ -67,7 +69,10 @@ function Harness() {
       theme="light"
       restorePending={false}
       error={null}
-      devices={[]}
+      devices={[{
+        id: "device-1", name: "Test tablet", platform: "ipad", last_seen_at: null,
+        created_at: "2026-06-20T00:00:00Z", revoked_at: null,
+      }]}
       syncAccounts={[]}
       aiProfiles={[]}
       folders={[]}
@@ -75,7 +80,7 @@ function Harness() {
       pairingCodePending={false}
       onRestore={vi.fn()}
       onCreatePairingCode={vi.fn()}
-      onRevokeDevice={vi.fn()}
+      onRevokeDevice={revokeTestDevice}
       onAddSyncAccount={vi.fn()}
       onEditSyncAccount={vi.fn()}
       onToggleSyncAccount={vi.fn()}
@@ -107,6 +112,50 @@ function openPane(name: string) {
 function openTagPane() {
   return openPane("Research tags")
 }
+
+describe("Preference failures and destructive actions", () => {
+  const t = (key: string) => translate("en-US", key)
+  beforeEach(() => { useReaderStore.setState({ locale: "en-US" }) })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it("retries article retention and keeps the saved value when writing fails", async () => {
+    vi.mocked(api.listPreferences).mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ items: { retention_days: 90 } })
+    vi.mocked(api.putPreference).mockRejectedValueOnce(new Error("offline"))
+    openPane(t("library"))
+    expect(await screen.findByRole("alert")).toHaveTextContent(t("retentionLoadFailed"))
+    fireEvent.click(screen.getByRole("button", { name: t("retry") }))
+    const selector = await screen.findByRole("combobox", { name: t("retentionTitle") })
+    await waitFor(() => expect(selector).toHaveValue("90"))
+    fireEvent.change(selector, { target: { value: "30" } })
+    expect(await screen.findByRole("alert")).toHaveTextContent(t("retentionSaveFailed"))
+    expect(selector).toHaveValue("90")
+  })
+
+  it("distinguishes an unavailable tag list from an empty one and retries", async () => {
+    vi.mocked(api.listResearchTags).mockRejectedValueOnce(new Error("offline"))
+    openTagPane()
+    expect(await screen.findByRole("alert")).toHaveTextContent(t("researchTagsLoadFailed"))
+    expect(screen.queryByText(t("noTagsYet"))).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: t("retry") }))
+    await ready()
+  })
+
+  it("names the device and allows cancellation before revoking access", async () => {
+    openPane(t("devices"))
+    const revoke = () => screen.getByRole("button", { name: "Revoke device Test tablet" })
+    fireEvent.click(revoke())
+    expect(await screen.findByText(/Revoke access for .*Test tablet/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: t("cancel") }))
+    expect(revokeTestDevice).not.toHaveBeenCalled()
+    fireEvent.click(revoke())
+    fireEvent.click(screen.getByRole("button", { name: t("confirm") }))
+    expect(revokeTestDevice).toHaveBeenCalledExactlyOnceWith("device-1")
+  })
+})
 
 describe("PreferencesDialog task archive", () => {
   const t = (key: string) => translate("en-US", key)

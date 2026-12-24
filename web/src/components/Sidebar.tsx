@@ -712,7 +712,9 @@ function FolderTree(props: {
             <WarningCircle weight="fill" />
           </span>
         )}
-        <span className="feed-row__count">{subscription.unread_count}</span>
+        {!subscription.hide_from_timeline && (
+          <span className="feed-row__count">{subscription.unread_count}</span>
+        )}
       </button>
     )
   }
@@ -728,14 +730,10 @@ function FolderTree(props: {
       const childFolders = childrenByParent.get(folder.id) ?? []
       const directSubscriptions = subscriptionsByFolder.get(folder.id) ?? []
       const hasChildren = childFolders.length > 0 || directSubscriptions.length > 0
-      const descendants = descendantIDs(folder.id)
-      const unread = props.subscriptions
-        .filter(
-          (subscription) =>
-            subscription.folder_id &&
-            (subscription.folder_id === folder.id || descendants.has(subscription.folder_id)),
-        )
-        .reduce((total, subscription) => total + subscription.unread_count, 0)
+      const unread = directSubscriptions.reduce(
+        (total, subscription) => total + (subscription.hide_from_timeline ? 0 : subscription.unread_count),
+        0,
+      )
       const expanded = props.openFolders[folder.id] ?? true
       const indicator = dropIndicator?.id === `folder:${folder.id}` ? dropIndicator.position : null
       // Block when the dragged folder's own subtree contains this row — that

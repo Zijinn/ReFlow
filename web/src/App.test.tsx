@@ -196,6 +196,18 @@ describe("ReFlow reading experience", () => {
     expect(screen.queryByText("Library ready")).not.toBeInTheDocument()
   })
 
+  it("loads secondary settings only when requested", async () => {
+    renderApp()
+    await screen.findByText("Your reading trail starts here")
+    for (const route of ["rules", "devices", "sync/accounts", "sync/providers", "ai/providers", "ai/usage"]) {
+      expect(requestedURLIncludes(`/api/v1/${route}`)).toBe(false)
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Preferences" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Devices" }))
+    await waitFor(() => expect(requestedURLIncludes("/api/v1/devices")).toBe(true))
+    expect(requestedURLIncludes("/api/v1/sync/accounts")).toBe(false)
+  })
+
   it("opens the home AI panel without starting a model request", async () => {
     renderApp()
     fireEvent.click(await screen.findByRole("button", { name: "AI assistant" }))
@@ -265,9 +277,7 @@ describe("ReFlow reading experience", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Preferences" }))
     await screen.findByRole("dialog")
     fireEvent.click(await screen.findByRole("button", { name: "Sync" }))
-    const syncSection = screen
-      .getByRole("heading", { name: "Reader service sync" })
-      .closest("section")
+    const syncSection = (await screen.findByRole("heading", { name: "Reader service sync" })).closest("section")
     expect(syncSection).not.toBeNull()
     fireEvent.click(within(syncSection!).getByRole("button", { name: "Add" }))
     expect(await screen.findByRole("heading", { name: "Add sync account" })).toBeInTheDocument()
@@ -294,9 +304,7 @@ describe("ReFlow reading experience", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Preferences" }))
     await screen.findByRole("dialog")
     fireEvent.click(await screen.findByRole("button", { name: "Sync" }))
-    const cloudSection = screen
-      .getByRole("heading", { name: "Library cloud sync" })
-      .closest("section")
+    const cloudSection = (await screen.findByRole("heading", { name: "Library cloud sync" })).closest("section")
     expect(cloudSection).not.toBeNull()
     fireEvent.click(within(cloudSection!).getByRole("button", { name: "Add" }))
     expect(await screen.findByRole("combobox", { name: "Provider" })).toHaveValue("webdav")
@@ -354,6 +362,54 @@ describe("ReFlow reading experience", () => {
     expect(document.documentElement.dataset.theme).toBe("dark")
     fireEvent.change(theme, { target: { value: "light" } })
     expect(document.documentElement.dataset.theme).toBe("light")
+  })
+
+  it("persists a design separately from light mode and restores classic customization", async () => {
+    const store = useReaderStore.getState()
+    const original = {
+      design: store.design,
+      accentTheme: store.accentTheme,
+      canvasTheme: store.canvasTheme,
+      canvasPhoto: store.canvasPhoto,
+    }
+    useReaderStore.setState({
+      accentTheme: "forest",
+      canvasTheme: "orchid",
+      canvasPhoto: "data:image/jpeg;base64,AAAA",
+    })
+    try {
+      renderApp()
+      fireEvent.click(await screen.findByRole("button", { name: "Preferences" }))
+      const group = within(screen.getByRole("group", { name: "Interface style" }))
+      const root = document.documentElement
+      expect(group.getByRole("button", { name: "Classic" })).toHaveAttribute("aria-pressed", "true")
+      for (const [design, name] of Object.entries({
+        mist: "Mountain Mist",
+        swiss: "Swiss Modern",
+        botanical: "Botanical",
+        tide: "Tide",
+        orbit: "Orbit",
+      })) {
+        const preview = group.getByRole("button", { name })
+        fireEvent.click(preview)
+        expect(root.dataset.design).toBe(design)
+        expect(group.getAllByRole("button", { pressed: true })).toEqual([preview])
+        expect(root.dataset.canvasPhoto).toBeUndefined()
+      }
+      fireEvent.change(screen.getByRole("combobox", { name: "Theme" }), {
+        target: { value: "dark" },
+      })
+      expect(root.dataset.theme).toBe("dark")
+      expect(root.dataset.design).toBe("orbit")
+      expect(localStorage.getItem("reflow-reader-preferences")).toContain('"design":"orbit"')
+      fireEvent.click(group.getByRole("button", { name: "Classic" }))
+      expect(root.dataset.design).toBeUndefined()
+      expect(root.dataset.canvasPhoto).toBe("on")
+      expect(root.dataset.canvas).toBe("orchid")
+      expect(root.dataset.accent).toBe("forest")
+    } finally {
+      await act(() => useReaderStore.setState(original))
+    }
   })
 
   it("resolves the system theme against the OS and keeps tracking it", async () => {

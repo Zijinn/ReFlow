@@ -18,6 +18,11 @@ func TestUnsubscribePreservesReadingHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	folder, err := EnsureFolder(ctx, db, domain.DefaultProfileID, nil, "Research")
+	if err != nil {
+		t.Fatal(err)
+	}
+	folderFilter := domain.EntryFilter{FolderID: folder.ID}
 	guid := "fts-entry"
 	entryURL := "https://example.com/fts-entry"
 	created, err := SaveNewFeed(ctx, db, domain.DefaultProfileID, "https://example.com/feed", "https://example.com/feed", domain.ParsedFeed{
@@ -26,7 +31,7 @@ func TestUnsubscribePreservesReadingHistory(t *testing.T) {
 			PublishedAt: time.Now().UTC(), ContentHash: "fts-hash",
 			SanitizedHTML: "<p>searchable body</p>", PlainText: "searchable body",
 		}},
-	}, nil, nil, nil, nil)
+	}, nil, nil, &folder.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,6 +52,16 @@ func TestUnsubscribePreservesReadingHistory(t *testing.T) {
 	}
 	if list, err := ListSubscriptions(ctx, db, domain.DefaultProfileID); err != nil || len(list) != 0 {
 		t.Fatalf("active subscriptions: %v %v", list, err)
+	}
+	if page, err := ListEntries(ctx, db, folderFilter); err != nil || len(page.Items) != 0 {
+		t.Errorf("folder after unsubscribe: %+v %v", page, err)
+	}
+	if n, err := MarkEntriesRead(ctx, db, folderFilter); err != nil || n != 0 {
+		t.Errorf("folder marked %d archived entries read: %v", n, err)
+	}
+	page, err = ListEntries(ctx, db, domain.EntryFilter{})
+	if err != nil || len(page.Items) != 1 || page.Items[0].ID != entryID || page.Items[0].State.IsRead {
+		t.Fatalf("expected unread article in library after unsubscribe: %+v %v", page, err)
 	}
 	if _, err := db.Exec("UPDATE feeds SET next_check_at=NULL"); err != nil {
 		t.Fatal(err)
@@ -75,7 +90,13 @@ func TestUnsubscribePreservesReadingHistory(t *testing.T) {
 	if list, err := ListSubscriptions(ctx, db, domain.DefaultProfileID); err != nil || len(list) != 1 || list[0].FeedID != created.ID {
 		t.Fatalf("reactivation: %+v %v", list, err)
 	}
-
+	page, err = ListEntries(ctx, db, folderFilter)
+	if err != nil || len(page.Items) != 1 || page.Items[0].ID != entryID || page.Items[0].State.IsRead {
+		t.Fatalf("expected unread article back in folder: %+v %v", page, err)
+	}
+	if n, err := MarkEntriesRead(ctx, db, folderFilter); err != nil || n != 1 {
+		t.Fatalf("folder marked %d entries read after resubscription: %v", n, err)
+	}
 }
 
 func TestArchivedProfileCannotAcquireNewSharedFeedEntries(t *testing.T) {
@@ -334,6 +355,35 @@ func TestSubscriptionRefreshPolicyReschedulesFeed(t *testing.T) {
 	feed, err = GetFeed(ctx, db, created.ID)
 	if err != nil || feed.NextCheckAt == nil || time.Until(*feed.NextCheckAt) < 364*24*time.Hour {
 		t.Fatalf("expected never policy to defer scheduler, feed=%+v err=%v", feed, err)
+	}
+	if err := MarkFeedFailure(ctx, db, created.ID, "network", "offline"); err != nil {
+		t.Fatal(err)
+	}
+	feed, err = GetFeed(ctx, db, created.ID)
+	if err != nil || feed.NextCheckAt == nil || time.Until(*feed.NextCheckAt) < 364*24*time.Hour {
+		t.Errorf("failure overrode manual policy: %+v, %v", feed, err)
+	}
+	if _, err := db.Exec("UPDATE feeds SET next_check_at = NULL WHERE id = ?", created.ID); err != nil {
+		t.Fatal(err)
+	}
+	if due, err := ListDueFeeds(ctx, db, 10); err != nil || len(due) != 0 {
+		t.Errorf("manual feed was scheduled: %+v, %v", due, err)
+	}
+	if _, err := db.Exec("INSERT INTO profiles (id, display_name) VALUES ('second', 'Second')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO subscriptions (id, profile_id, feed_id) VALUES ('auto', 'second', ?)", created.ID); err != nil {
+		t.Fatal(err)
+	}
+	if due, err := ListDueFeeds(ctx, db, 10); err != nil || len(due) != 1 {
+		t.Fatalf("shared automatic feed should be due: %+v, %v", due, err)
+	}
+	if err := MarkFeedFailure(ctx, db, created.ID, "network", "offline"); err != nil {
+		t.Fatal(err)
+	}
+	feed, err = GetFeed(ctx, db, created.ID)
+	if err != nil || feed.NextCheckAt == nil || time.Until(*feed.NextCheckAt) > 21*time.Minute || time.Until(*feed.NextCheckAt) < 19*time.Minute {
+		t.Fatalf("expected second retry in 20 minutes: %+v, %v", feed, err)
 	}
 }
 
