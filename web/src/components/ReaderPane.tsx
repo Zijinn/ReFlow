@@ -325,15 +325,13 @@ export function ReaderPane(props: ReaderPaneProps) {
     entry?.ai_summary ??
     (entry?.summary && !bodyShowsSummary && !summaryDuplicatesContent(entry.summary, safeHTML)),
   )
-  // Fire at most once per entry: if the callback prop identity changes while
-  // the PATCH is still in flight (the parent re-renders on every mutation
-  // state change), the deps below re-run this effect and re-arm the mutation
-  // until React aborts the whole tree with "Maximum update depth exceeded".
-  const autoMarkedEntryRef = useRef<string | null>(null)
+  // Decide once per open when detail arrives. Even an already-read entry must
+  // count so marking it unread or re-rendering during a PATCH can't re-arm the effect.
+  const autoReadDecisionRef = useRef<string | null>(null)
   useEffect(() => {
-    if (!detail || detail.state.is_read) return
-    if (autoMarkedEntryRef.current === detail.id) return
-    autoMarkedEntryRef.current = detail.id
+    if (!detail || autoReadDecisionRef.current === detail.id) return
+    autoReadDecisionRef.current = detail.id
+    if (detail.state.is_read) return
     if (onAutoMarkRead) onAutoMarkRead(detail)
     else onStateChange(detail, { is_read: true })
   }, [detail, onStateChange, onAutoMarkRead])
@@ -601,7 +599,8 @@ export function ReaderPane(props: ReaderPaneProps) {
           {props.readabilityPending ? <CircleNotch className="spin" /> : <TextAlignLeft />}
         </button>
         <button
-          className={entry.state.is_starred ? "icon-button icon-button--active" : "icon-button"}
+          className={`icon-button reader-star${entry.state.is_starred ? " icon-button--active" : ""}`}
+          aria-pressed={entry.state.is_starred}
           type="button"
           aria-label={entry.state.is_starred ? t("removeStar") : t("starArticle")}
           title={entry.state.is_starred ? t("removeStar") : t("starArticle")}

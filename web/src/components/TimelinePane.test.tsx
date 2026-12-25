@@ -1,7 +1,7 @@
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
-import type { Entry, LibraryScope, Subscription } from "../api/types"
+import type { Entry, EntrySourceCount, LibraryScope, Subscription } from "../api/types"
 import { useReaderStore } from "../store/reader"
 import { TimelinePane } from "./TimelinePane"
 
@@ -61,6 +61,9 @@ function makeSubscription(overrides: Partial<Subscription> = {}): Subscription {
 
 function renderPane(options: {
   scope: LibraryScope
+  search?: string
+  onClearSearch?: () => void
+  sourceCounts?: EntrySourceCount[]
   entries: Entry[]
   subscriptions: Subscription[]
   viewMode?: Subscription["view_mode"]
@@ -68,6 +71,9 @@ function renderPane(options: {
   return render(
     <TimelinePane
       scope={options.scope}
+      search={options.search ?? ""}
+      onClearSearch={options.onClearSearch ?? vi.fn()}
+      sourceCounts={options.sourceCounts}
       entries={options.entries}
       subscriptions={options.subscriptions}
       selectedEntryID={null}
@@ -91,6 +97,23 @@ function renderPane(options: {
 }
 
 const feedScope: LibraryScope = { kind: "feed", id: "feed-1", title: "经济研究-CNKI" }
+
+it("keeps read and starred indicators independent for all four combinations", () => {
+  const entries = [false, true].flatMap((is_starred) => [false, true].map((is_read) => {
+    const id = `${is_read}-${is_starred}`
+    return makeEntry({ id, state: { ...makeEntry().state, is_read, is_starred } })
+  }))
+  const { container } = renderPane({ scope: feedScope, entries, subscriptions: [makeSubscription()] })
+  const rows = container.querySelectorAll(".timeline-entry")
+  expect(rows).toHaveLength(4)
+  rows.forEach((row, index) => {
+    const state = entries[index]!.state
+    expect(row.querySelector(".timeline-entry__main")).toHaveAccessibleDescription(state.is_read ? "Read" : "Unread")
+    expect(Boolean(row.querySelector(".unread-dot"))).toBe(!state.is_read)
+    expect(row.querySelector(".entry-star")).toHaveAttribute("aria-pressed", String(state.is_starred))
+    expect(Boolean(row.querySelector(".entry-star--active"))).toBe(state.is_starred)
+  })
+})
 
 it("applies a per-feed view mode over the global preference", () => {
   const { container } = renderPane({
@@ -152,7 +175,7 @@ it("renders the lead image when one is present", () => {
     entries: [makeEntry({ lead_image_url: "https://example.com/lead.jpg" })],
     subscriptions: [makeSubscription()],
   })
-  expect(container.querySelector(".timeline-entry--has-image")).not.toBeNull()
+  expect(container.querySelector(".timeline-entry--has-image > .timeline-entry__main + .timeline-entry__image + .entry-star")).not.toBeNull()
   expect(container.querySelector(".timeline-entry__image img")?.getAttribute("src")).toBe(
     "https://example.com/lead.jpg",
   )
@@ -181,4 +204,29 @@ it("shows the feed icon only when the scope spans feeds", () => {
     subscriptions: [makeSubscription()],
   })
   expect(allScoped.querySelector(".timeline-entry__feed-icon")).not.toBeNull()
+})
+
+
+it("clears an empty search without showing onboarding or changing scope", () => {
+  const onClearSearch = vi.fn()
+  renderPane({ scope: feedScope, entries: [], subscriptions: [makeSubscription()], search: "unknown", onClearSearch })
+  expect(screen.getByText("No matching articles")).toBeInTheDocument()
+  expect(screen.queryByText("Your reading trail starts here")).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: "Clear search" }))
+  expect(onClearSearch).toHaveBeenCalledOnce()
+})
+
+it("offers all articles on an empty day in an existing library", () => {
+  renderPane({ scope: { kind: "today", title: "Today" }, entries: [], subscriptions: [makeSubscription()] })
+  expect(screen.getByText("No new articles today")).toBeInTheDocument()
+  expect(screen.queryByText("Your reading trail starts here")).toBeNull()
+})
+
+it("uses all filtered pages instead of the loaded page or library unread counts", () => {
+  const { container } = renderPane({ scope: { kind: "today", title: "Today" },
+    entries: [makeEntry()], subscriptions: [makeSubscription({ unread_count: 74 })],
+    sourceCounts: [{ feed_id: "feed-1", title: "Journal", total: 65, unread: 63 }],
+  })
+  expect([...container.querySelectorAll(".daily-signal dd")].map(node => node.textContent)).toEqual(["65", "1", "63"])
+  expect(container.querySelector(".source-overview__row small")).toHaveTextContent("63")
 })

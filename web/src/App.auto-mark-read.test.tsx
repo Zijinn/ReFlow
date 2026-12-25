@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import App from "./App"
 import { useReaderStore } from "./store/reader"
 
-function makeEntry(id: string, title: string) {
+function makeEntry(id: string, title: string, isRead = false) {
   return {
     id,
     feed_id: "feed-1",
@@ -25,18 +25,13 @@ function makeEntry(id: string, title: string) {
     doi: null,
     tag_ids: [],
     state: {
-      is_read: false,
+      is_read: isRead,
       is_starred: false,
       is_read_later: false,
       updated_at: "2026-08-10T01:00:00Z",
     },
   }
 }
-
-const ENTRIES = [
-  makeEntry("entry-1", "First unread article"),
-  makeEntry("entry-2", "Second unread article"),
-]
 
 const SUBSCRIPTION = {
   id: "subscription-1",
@@ -60,11 +55,16 @@ const SUBSCRIPTION = {
   updated_at: "2026-08-10T01:00:00Z",
 }
 
-let statePatchCalls = 0
+let statePatches: Array<{ id: string; is_read: boolean }> = []
 let pendingPatches: Array<() => void> = []
 
 beforeEach(() => {
-  statePatchCalls = 0
+  const entries = [
+    makeEntry("entry-1", "First unread article"),
+    makeEntry("entry-2", "Second unread article"),
+    makeEntry("entry-3", "Already read article", true),
+  ]
+  statePatches = []
   pendingPatches = []
   localStorage.clear()
   useReaderStore.setState({
@@ -93,10 +93,14 @@ beforeEach(() => {
     ).toUpperCase()
     const stateMatch = url.match(/\/api\/v1\/entries\/([^/?]+)\/state(?:\?|$)/)
     if (stateMatch && method === "PATCH") {
-      statePatchCalls++
-      await new Promise<void>(resolve => pendingPatches.push(resolve))
-      const entry = ENTRIES.find((item) => item.id === stateMatch[1])
-      return jsonResponse({ ...entry?.state, is_read: true, updated_at: "2026-08-10T01:00:01Z" })
+      const entry = entries.find((item) => item.id === stateMatch[1])
+      if (!entry) return jsonResponse({}, 404)
+      if (typeof init?.body !== "string") return jsonResponse({}, 400)
+      const { is_read } = JSON.parse(init.body) as { is_read: boolean }
+      statePatches.push({ id: entry.id, is_read })
+      await new Promise<void>((resolve) => pendingPatches.push(resolve))
+      entry.state = { ...entry.state, is_read, updated_at: "2026-08-10T01:00:01Z" }
+      return jsonResponse(entry.state)
     }
     const annotationsMatch = url.match(/\/api\/v1\/entries\/([^/?]+)\/annotations(?:\?|$)/)
     if (annotationsMatch) {
@@ -104,11 +108,18 @@ beforeEach(() => {
     }
     const detailMatch = url.match(/\/api\/v1\/entries\/([^/?]+)(?:\?|$)/)
     if (detailMatch && method === "GET") {
-      const entry = ENTRIES.find((item) => item.id === detailMatch[1])
+      const entry = entries.find((item) => item.id === detailMatch[1])
       if (entry) return jsonResponse({ ...entry, readability_html: null, sanitized_html: null })
     }
+    if (url.includes("/entries/mark-read")) return jsonResponse({ updated: 65 })
+    if (url.includes("/entries?") && url.includes("since=")) {
+      return jsonResponse({
+        items: entries, next_cursor: "more",
+        source_counts: [{ feed_id: "feed-1", title: "Feed One", total: 66, unread: 65 }],
+      })
+    }
     if (url.includes("/api/v1/entries")) {
-      return jsonResponse({ items: ENTRIES, next_cursor: null })
+      return jsonResponse({ items: entries, next_cursor: null })
     }
     if (url.includes("/api/v1/status")) {
       return jsonResponse({
@@ -169,7 +180,7 @@ function jsonResponse(value: unknown, status = 200) {
 // Keep the request genuinely in flight until the assertion, then flush the
 // actual response. A wall-clock sleep can finish before the request on slow CI.
 async function completePatch(expected: number) {
-  await waitFor(() => expect(statePatchCalls).toBe(expected), { timeout: 5_000 })
+  await waitFor(() => expect(statePatches).toHaveLength(expected), { timeout: 5_000 })
   const finish = pendingPatches.shift()
   if (!finish) throw new Error("No pending read response")
   await act(async () => { finish(); await new Promise(resolve => setTimeout(resolve, 0)) })
@@ -185,10 +196,72 @@ describe("auto mark-read on article open", { timeout: 15_000 }, () => {
     renderApp()
     await openArticle("First unread article")
     await completePatch(1)
-    expect(statePatchCalls).toBe(1)
+    expect(statePatches).toHaveLength(1)
     expect(
       screen.getByRole("heading", { name: "First unread article", level: 1 }),
     ).toBeInTheDocument()
+  })
+
+  it("adjusts the full unread total and requires confirmation across pages", async () => {
+    useReaderStore.setState({ scope: { kind: "today", title: "Today" } })
+    renderApp()
+    await openArticle("First unread article")
+    await completePatch(1)
+    await waitFor(() => expect(document.querySelector(".daily-signal dl div:last-child dd")).toHaveTextContent("64"))
+    const bulk = () => screen.getByRole("button", { name: "Mark all read" })
+    const requests = () => vi.mocked(fetch).mock.calls.filter(([input]) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url
+      return url.includes("entries/mark-read")
+    })
+    fireEvent.click(bulk())
+    expect(await screen.findByText(/Mark all 64 unread articles/)).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }))
+    expect(requests()).toHaveLength(0)
+    fireEvent.click(bulk())
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm" }))
+    await waitFor(() => expect(requests()).toHaveLength(1))
+    expect(requests()[0]?.[1]?.body).toContain('"since"')
+  })
+
+  it("rejects yesterday's confirmation before marking a new day read", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    try {
+      vi.setSystemTime(new Date(2026, 2, 15, 23, 59))
+      useReaderStore.setState({ scope: { kind: "today", title: "Today" } })
+      renderApp()
+      await screen.findByText("First unread article")
+      fireEvent.click(screen.getByRole("button", { name: "Mark all read" }))
+      const confirm = await screen.findByRole("button", { name: "Confirm" })
+      vi.setSystemTime(new Date(2026, 2, 16, 0, 1))
+      fireEvent.click(confirm)
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+      expect(fetch).not.toHaveBeenCalledWith("/api/v1/entries/mark-read", expect.anything())
+      expect(await screen.findByText(/The date has changed/)).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps an initially read article manually unread until it is reopened", async () => {
+    renderApp()
+    await openArticle("Already read article")
+    expect(statePatches).toHaveLength(0)
+
+    fireEvent.click(screen.getByRole("button", { name: "Mark unread" }))
+    await completePatch(1)
+    expect(await screen.findByRole("button", { name: "Mark read" })).toBeEnabled()
+    expect(statePatches).toEqual([{ id: "entry-3", is_read: false }])
+
+    await openArticle("First unread article")
+    await completePatch(2)
+    await openArticle("Already read article")
+    await completePatch(3)
+    expect(await screen.findByRole("button", { name: "Mark unread" })).toBeEnabled()
+    expect(statePatches).toEqual([
+      { id: "entry-3", is_read: false },
+      { id: "entry-1", is_read: true },
+      { id: "entry-3", is_read: true },
+    ])
   })
 
   it("applies duplicate read responses to the unread count only once", async () => {
@@ -199,7 +272,7 @@ describe("auto mark-read on article open", { timeout: 15_000 }, () => {
     await completePatch(1)
     await completePatch(2)
 
-    expect(statePatchCalls).toBe(2)
+    expect(statePatches).toHaveLength(2)
     expect(document.querySelector(".feed-row__count")).toHaveTextContent("1")
   })
 
@@ -207,11 +280,11 @@ describe("auto mark-read on article open", { timeout: 15_000 }, () => {
     renderApp()
     await openArticle("First unread article")
     await completePatch(1)
-    expect(statePatchCalls).toBe(1)
+    expect(statePatches).toHaveLength(1)
 
     await openArticle("Second unread article")
     await completePatch(2)
-    expect(statePatchCalls).toBe(2)
+    expect(statePatches).toHaveLength(2)
     expect(
       screen.getByRole("heading", { name: "Second unread article", level: 1 }),
     ).toBeInTheDocument()

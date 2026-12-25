@@ -283,7 +283,15 @@ export interface EntryDetail extends Entry {
   readability_html: string | null
 }
 
+export interface EntrySourceCount {
+  feed_id: string
+  title: string
+  total: number
+  unread: number
+}
+
 export interface EntryPage {
+  source_counts?: EntrySourceCount[]
   items: Entry[]
   next_cursor: string | null
 }

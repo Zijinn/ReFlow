@@ -10,6 +10,7 @@ import {
 } from "../../api/client"
 import type { TaskItemStatus } from "../../api/types"
 import { useTranslation } from "../../lib/i18n"
+import { useLocalDay } from "../../lib/useLocalDay"
 import { useOnlineState } from "../../lib/online"
 import { toast } from "../../store/toast"
 import { QUICK_TASK_QUERY_KEY, TASK_QUERY_KEY } from "./taskQueryKeys"
@@ -73,10 +74,6 @@ function shiftDate(raw: string, delta: number): string {
   return date ? formatDeadline(addDays(date, delta)) : raw
 }
 
-function todayValue(): string {
-  return formatDeadline(startOfDay(new Date()))
-}
-
 function shortDate(raw: string): string {
   const date = parseDeadline(raw)
   return date ? `${date.getMonth() + 1}/${date.getDate()}` : "—"
@@ -100,9 +97,14 @@ function assignmentSubtitle(
   return range ? `${range} · ${progress}` : progress
 }
 
-function stateForItem(status: TaskItemStatus, closed: boolean): TimelineState {
+function isPastDue(dueDate: string, todayKey: string): boolean {
+  return !!dueDate && dueDate < todayKey
+}
+
+function stateForItem(status: TaskItemStatus, closed: boolean, pastDue = false): TimelineState {
   if (closed) return "closed"
-  if (status === "overdue") return "overdue"
+  // The item's overdue status can come from a different assignment.
+  if (pastDue) return "overdue"
   if (status === "locked" || status === "unstarted") return "idle"
   return "active"
 }
@@ -171,7 +173,9 @@ export function TaskTimeline(props: { offline?: boolean; onNewQuick: () => void 
   const windowStart = mode === "week" ? startOfWeek(anchor) : startOfMonth(anchor)
   const dayCount = mode === "week" ? 7 : daysInMonth(anchor)
   const windowEnd = addDays(windowStart, dayCount - 1)
-  const today = startOfDay(new Date())
+  const dayStart = useLocalDay()
+  const today = useMemo(() => new Date(dayStart), [dayStart])
+  const todayKey = formatDeadline(today)
   const dayKeys = Array.from({ length: dayCount }, (_, index) => addDays(windowStart, index))
   const weekdayFormat = useMemo(
     () => new Intl.DateTimeFormat(locale, { weekday: "short" }),
@@ -191,7 +195,10 @@ export function TaskTimeline(props: { offline?: boolean; onNewQuick: () => void 
       : monthFormat.format(windowStart)
   const weekLabel = t("taskTimelineWeekNumber").replace("{week}", String(isoWeek(windowStart)))
 
-  const threads = useMemo(() => threadsQuery.data?.items ?? [], [threadsQuery.data?.items])
+  const visibleThreads = useMemo(
+    () => (threadsQuery.data?.items ?? []).filter((thread) => !thread.archived),
+    [threadsQuery.data?.items],
+  )
   const quickTasks = useMemo(() => quickQuery.data?.items ?? [], [quickQuery.data?.items])
 
   const quickRows = useMemo<TimelineRow[]>(
@@ -209,20 +216,18 @@ export function TaskTimeline(props: { offline?: boolean; onNewQuick: () => void 
         due,
         state: task.completed
           ? "closed"
-          : task.due_date && task.due_date < todayValue()
+          : task.due_date && task.due_date < todayKey
             ? "overdue"
             : "active",
-        urgency: task.completed ? null : taskUrgency(due),
+        urgency: task.completed ? null : taskUrgency(due, today),
         }
       }),
-    [quickTasks, t],
+    [quickTasks, t, today, todayKey],
   )
 
   const longThreads = useMemo<TimelineThread[]>(() => {
-    const visible = [...threads].filter((thread) => !thread.archived).sort(
-      (left, right) => left.position - right.position,
-    )
-    return visible.map((thread) => ({
+    const sorted = [...visibleThreads].sort((left, right) => left.position - right.position)
+    return sorted.map((thread) => ({
       id: thread.id,
       name: thread.name,
       layers: [...thread.layers]
@@ -252,36 +257,34 @@ export function TaskTimeline(props: { offline?: boolean; onNewQuick: () => void 
                   ),
                   start,
                   due,
-                  state: stateForItem(item.status, assignment.closed),
-                  urgency: assignment.closed ? null : taskUrgency(due),
+                  state: stateForItem(item.status, assignment.closed, isPastDue(assignment.due_date, todayKey)),
+                  urgency: assignment.closed ? null : taskUrgency(due, today),
                   }
                 }),
             )
             .sort((left, right) => left.title.localeCompare(right.title)),
         })),
     }))
-  }, [threads, t])
+  }, [visibleThreads, t, today, todayKey])
 
   const unassignedLongRows = useMemo<TimelineRow[]>(
     () =>
-      threads
-        .filter((thread) => !thread.archived)
-        .flatMap((thread) =>
-          thread.items
-            .filter((item) => !item.closed && item.assignments.length === 0)
-            .map((item) => ({
-              key: `item-${item.id}`,
-              kind: "assignment" as const,
-              id: item.id,
-              title: item.title,
-              subtitle: thread.name,
-              start: "",
-              due: "",
-              state: stateForItem(item.status, item.closed),
-              urgency: null,
-            })),
-        ),
-    [threads],
+      visibleThreads.flatMap((thread) =>
+        thread.items
+          .filter((item) => !item.closed && item.assignments.length === 0)
+          .map((item) => ({
+            key: `item-${item.id}`,
+            kind: "assignment" as const,
+            id: item.id,
+            title: item.title,
+            subtitle: thread.name,
+            start: "",
+            due: "",
+            state: stateForItem(item.status, item.closed),
+            urgency: null,
+          })),
+      ),
+    [visibleThreads],
   )
 
   const allRows = useMemo(
@@ -294,6 +297,7 @@ export function TaskTimeline(props: { offline?: boolean; onNewQuick: () => void 
   )
 
   const stats = (() => {
+    const windowEndExclusive = addDays(windowStart, dayCount)
     let longInWindow = 0
     let quickInWindow = 0
     let overdue = 0
@@ -307,25 +311,19 @@ export function TaskTimeline(props: { offline?: boolean; onNewQuick: () => void 
       if (row.state === "closed") {
         const task = quickTasks.find((entry) => entry.id === row.id)
         const done = task?.completed_at ? new Date(task.completed_at) : null
-        if (done && done >= windowStart && done <= addDays(windowEnd, 1)) doneInWindow += 1
+        if (done && done >= windowStart && done < windowEndExclusive) doneInWindow += 1
       }
     }
-    for (const thread of threads) {
+    for (const thread of visibleThreads) {
       for (const item of thread.items) {
         for (const assignment of item.assignments) {
           const inWindow = isInWindow(assignment.start_date, assignment.due_date, windowStart, dayCount)
           if (inWindow) longInWindow += 1
           if (!assignment.start_date && !assignment.due_date && !assignment.closed) unscheduled += 1
-          if (
-            !assignment.closed &&
-            assignment.due_date &&
-            assignment.due_date < todayValue()
-          ) {
-            overdue += 1
-          }
+          if (!assignment.closed && isPastDue(assignment.due_date, todayKey)) overdue += 1
           if (assignment.closed && assignment.closed_at) {
             const done = new Date(assignment.closed_at)
-            if (done >= windowStart && done <= addDays(windowEnd, 1)) doneInWindow += 1
+            if (done >= windowStart && done < windowEndExclusive) doneInWindow += 1
           }
         }
       }

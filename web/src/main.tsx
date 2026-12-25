@@ -15,6 +15,7 @@ import "./components/workbench/phase10-digest.css"
 import "./apple-glass.css"
 import "./workspace-glass.css"
 import "./workspace-layout.css"
+import "./design-themes.css"
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { StrictMode } from "react"
@@ -22,10 +23,10 @@ import { createRoot } from "react-dom/client"
 import { registerSW } from "virtual:pwa-register"
 
 import App from "./App"
-import { applyCanvas, isCanvasTheme } from "./lib/canvas"
+import { isCanvasTheme } from "./lib/canvas"
 import { trackDesktopPlatform } from "./lib/desktop"
 import { installScrollReveal } from "./lib/scroll-reveal"
-import { applyTheme } from "./lib/theme"
+import { applyDesign, applyTheme, resolveDesign } from "./lib/theme"
 
 trackDesktopPlatform()
 applyPersistedTheme()
@@ -36,6 +37,7 @@ installScrollReveal()
 // persist 存的是偏好片段，旧版本没有画布那三个键，所以这里全部按 unknown 读再回退默认。
 interface PersistedPreferences {
   theme?: unknown
+  design?: unknown
   accentTheme?: unknown
   canvasTheme?: unknown
   canvasPhoto?: unknown
@@ -67,19 +69,17 @@ function applyPersistedTheme() {
     "warm-paper",
   ] as const
   const accentTheme = persisted?.accentTheme
-  document.documentElement.dataset.accent = accentThemes.includes(
-    accentTheme as (typeof accentThemes)[number],
-  )
-    ? (accentTheme as string)
-    : "academic-blue"
+  const accent = accentThemes.find((value) => value === accentTheme) ?? "academic-blue"
 
   // 画布偏好共用这一次解析：canvasPhoto 是几十万字节的 data URL，读两遍等于首帧前多解
   // 一次 JSON。store rehydrate 之后 AppShell 会再 applyCanvas 一遍，值相同、写入幂等，
   // 所以中间不会有闪烁。
   const canvasTheme = persisted?.canvasTheme
   const canvasPhoto = persisted?.canvasPhoto
-  applyCanvas({
-    theme: isCanvasTheme(canvasTheme) ? canvasTheme : "aurora",
+  applyDesign({
+    design: resolveDesign(persisted?.design),
+    accent,
+    canvas: isCanvasTheme(canvasTheme) ? canvasTheme : "aurora",
     photo: typeof canvasPhoto === "string" ? canvasPhoto : "",
     veil: persisted?.canvasPhotoVeil,
   })

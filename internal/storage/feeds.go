@@ -258,7 +258,9 @@ func MarkFeedFailure(ctx context.Context, db *sql.DB, feedID, code, message stri
 	defer tx.Rollback()
 
 	var failureCount int
-	if err := tx.QueryRowContext(ctx, "SELECT failure_count FROM feeds WHERE id = ?", feedID).Scan(&failureCount); err != nil {
+	var automatic bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT failure_count, `+hasAutomaticSubscription+` FROM feeds WHERE id = ?`, feedID).Scan(&failureCount, &automatic); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -267,12 +269,15 @@ func MarkFeedFailure(ctx context.Context, db *sql.DB, feedID, code, message stri
 
 	now := time.Now().UTC()
 	failureCount++
-	backoffMinutes := min(360, 5*failureCount*failureCount)
+	delay := neverFeedRefreshInterval
+	if automatic {
+		delay = time.Duration(min(360, 5*failureCount*failureCount)) * time.Minute
+	}
 	_, err = tx.ExecContext(ctx, `
 		UPDATE feeds SET last_checked_at = ?, failure_count = failure_count + 1,
 			last_error_code = ?, last_error_message = ?,
 			next_check_at = ?, updated_at = ? WHERE id = ?`,
-		formatTime(now), code, message, formatTime(now.Add(time.Duration(backoffMinutes)*time.Minute)), formatTime(now), feedID)
+		formatTime(now), code, message, formatTime(now.Add(delay)), formatTime(now), feedID)
 	if err != nil {
 		return fmt.Errorf("mark feed failure: %w", err)
 	}
@@ -433,6 +438,10 @@ func UpdateSubscription(ctx context.Context, db *sql.DB, profileID, feedID strin
 	return domain.Subscription{}, ErrNotFound
 }
 
+const hasAutomaticSubscription = `EXISTS (
+	SELECT 1 FROM active_subscriptions s WHERE s.feed_id = feeds.id AND s.refresh_policy <> 'never'
+)`
+
 func ListDueFeeds(ctx context.Context, db *sql.DB, limit int) ([]domain.Feed, error) {
 	if limit < 1 || limit > 1000 {
 		limit = 100
@@ -440,7 +449,7 @@ func ListDueFeeds(ctx context.Context, db *sql.DB, limit int) ([]domain.Feed, er
 	rows, err := db.QueryContext(ctx, `
 		SELECT `+feedColumns+` FROM feeds
 		WHERE (next_check_at IS NULL OR next_check_at <= ?)
-            AND EXISTS (SELECT 1 FROM active_subscriptions s WHERE s.feed_id = feeds.id)
+			AND `+hasAutomaticSubscription+`
 		ORDER BY COALESCE(next_check_at, created_at), id LIMIT ?`, formatTime(time.Now().UTC()), limit)
 	if err != nil {
 		return nil, fmt.Errorf("list due feeds: %w", err)

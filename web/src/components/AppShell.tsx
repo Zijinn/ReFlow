@@ -58,6 +58,7 @@ import {
   runAIOperation,
   runSyncAccount,
   setEntryTags,
+  startOfToday,
   updateEntryState,
   updateAIProfile,
   updateFeed,
@@ -79,12 +80,12 @@ import type {
   SyncProvider,
   SyncProviderID,
 } from "../api/types"
-import { applyCanvas } from "../lib/canvas"
+import { useLocalDay } from "../lib/useLocalDay"
 import { useTranslation } from "../lib/i18n"
 import { useOnlineState } from "../lib/online"
 import { listenLibraryEvents, refreshLibraryBoundary } from "../lib/libraryEvents"
 import { keyboardChord } from "../lib/shortcuts"
-import { applyTheme } from "../lib/theme"
+import { applyDesign, applyTheme, resolveDesign } from "../lib/theme"
 import {
   clearOfflineStorage,
   forgetOfflineReaderAccess,
@@ -176,6 +177,7 @@ export function AppShell() {
   const closeMobileReader = useReaderStore((state) => state.closeMobileReader)
   const shortcuts = useReaderStore((state) => state.shortcuts)
   const theme = useReaderStore((state) => state.theme)
+  const design = useReaderStore((state) => resolveDesign(state.design))
   const accentTheme = useReaderStore((state) => state.accentTheme)
   const canvasTheme = useReaderStore((state) => state.canvasTheme)
   const canvasPhoto = useReaderStore((state) => state.canvasPhoto)
@@ -195,6 +197,7 @@ export function AppShell() {
   const setSSEState = useReaderStore((state) => state.setSSEState)
   const { locale, t } = useTranslation()
   const deferredSearch = useDeferredValue(search)
+  const localDay = useLocalDay()
   const [addOpen, setAddOpen] = useState(false)
   const [preferencesOpen, setPreferencesOpen] = useState(false)
   // 偏好的当前栏位存在这里而不是面板里：从面板打开二级对话框会让面板卸载，
@@ -259,12 +262,14 @@ export function AppShell() {
   }, [theme])
 
   useEffect(() => {
-    document.documentElement.dataset.accent = accentTheme
-  }, [accentTheme])
-
-  useEffect(() => {
-    applyCanvas({ theme: canvasTheme, photo: canvasPhoto, veil: canvasPhotoVeil })
-  }, [canvasTheme, canvasPhoto, canvasPhotoVeil])
+    applyDesign({
+      design,
+      accent: accentTheme,
+      canvas: canvasTheme,
+      photo: canvasPhoto,
+      veil: canvasPhotoVeil,
+    })
+  }, [design, accentTheme, canvasTheme, canvasPhoto, canvasPhotoVeil])
 
   useEffect(() => {
     const update = () => setViewportWidth(window.innerWidth)
@@ -497,7 +502,7 @@ export function AppShell() {
   const rules = useQuery({
     queryKey: ["rules"],
     queryFn: ({ signal }) => listRules(signal),
-    enabled: libraryEnabled,
+    enabled: libraryEnabled && organizationOpen && organizationMode === "all",
   })
   const savedFilters = useQuery({
     queryKey: ["saved-filters"],
@@ -507,17 +512,17 @@ export function AppShell() {
   const devices = useQuery({
     queryKey: ["devices"],
     queryFn: ({ signal }) => listDevices(signal),
-    enabled: libraryEnabled,
+    enabled: libraryEnabled && preferencesOpen && preferencesTab === "devices",
   })
   const syncProviders = useQuery({
     queryKey: ["sync-providers"],
     queryFn: ({ signal }) => listSyncProviders(signal),
-    enabled: libraryEnabled,
+    enabled: libraryEnabled && (syncAccountOpen || (preferencesOpen && preferencesTab === "sync")),
   })
   const syncAccounts = useQuery({
     queryKey: ["sync-accounts"],
     queryFn: ({ signal }) => listSyncAccounts(signal),
-    enabled: libraryEnabled,
+    enabled: libraryEnabled && preferencesOpen && preferencesTab === "sync",
     refetchInterval: 30_000,
   })
   const availableSyncProviders = useMemo(() => {
@@ -529,7 +534,7 @@ export function AppShell() {
   const aiProviders = useQuery({
     queryKey: ["ai-providers"],
     queryFn: ({ signal }) => listAIProviders(signal),
-    enabled: libraryEnabled,
+    enabled: libraryEnabled && (aiProfileOpen || (preferencesOpen && preferencesTab === "ai")),
   })
   const aiProfiles = useQuery({
     queryKey: ["ai-profiles"],
@@ -539,11 +544,11 @@ export function AppShell() {
   const aiUsage = useQuery({
     queryKey: ["ai-usage"],
     queryFn: ({ signal }) => getAIUsage(signal),
-    enabled: libraryEnabled,
+    enabled: libraryEnabled && preferencesOpen && preferencesTab === "ai",
   })
   const aiLanguage = locale === "zh-CN" ? "Chinese" : "English"
   const entriesQuery = useInfiniteQuery({
-    queryKey: ["entries", scope, deferredSearch, aiLanguage],
+    queryKey: ["entries", scope, deferredSearch, aiLanguage, scope.kind === "today" ? localDay : null],
     queryFn: ({ pageParam, signal }) =>
       listEntries(
         { scope, query: deferredSearch, cursor: pageParam ?? undefined, aiLanguage },
@@ -713,21 +718,28 @@ export function AppShell() {
   const applyEntryStateToCache = useCallback(
     (entry: Entry, state: EntryState) => {
       let cachedState: EntryState | undefined
-      queryClient.setQueriesData<InfiniteData<EntryPage>>({ queryKey: ["entries"] }, (current) =>
-        current
-          ? {
-              ...current,
-              pages: current.pages.map((page) => ({
-                ...page,
-                items: page.items.map((item) => {
-                  if (item.id !== entry.id) return item
-                  cachedState ??= item.state
-                  return { ...item, state }
-                }),
-              })),
-            }
-          : current,
-      )
+      queryClient.setQueriesData<InfiniteData<EntryPage>>({ queryKey: ["entries"] }, (current) => {
+        if (!current) return current
+        let delta = 0
+        const pages = current.pages.map((page) => ({
+          ...page,
+          items: page.items.map((item) => {
+            if (item.id !== entry.id) return item
+            cachedState ??= item.state
+            delta = Number(item.state.is_read) - Number(state.is_read)
+            return { ...item, state }
+          }),
+        }))
+        const first = pages[0]
+        if (delta && first?.source_counts) {
+          first.source_counts = first.source_counts.map((source) =>
+            source.feed_id === entry.feed_id
+              ? { ...source, unread: Math.max(0, source.unread + delta) }
+              : source,
+          )
+        }
+        return { ...current, pages }
+      })
       queryClient.setQueriesData<Entry>({ queryKey: ["entry", entry.id] }, (current) => {
         if (!current) return current
         cachedState ??= current.state
@@ -809,17 +821,40 @@ export function AppShell() {
   const mutateEntryState = stateMutation.mutate
   const mutateAutoRead = autoReadMutation.mutate
   const markReadMutation = useMutation({
-    mutationFn: () => markEntriesRead(scope, deferredSearch),
-    onSuccess: invalidateLibrary,
+    mutationFn: ({ target, query }: { target: LibraryScope; query?: string }) =>
+      markEntriesRead(target, query),
+    onSuccess: ({ updated }) => {
+      toast(t("markedReadCount").replace("{count}", String(updated)))
+      return invalidateLibrary()
+    },
+    onError: () => toast(t("stateUpdateFailed")),
   })
+  const sourceCounts = entriesQuery.data?.pages[0]?.source_counts
+  const unreadTotal = sourceCounts?.reduce((sum, source) => sum + source.unread, 0)
+  const canMarkRead = entries.length > 0 && !entriesQuery.isError && search === deferredSearch &&
+    (unreadTotal !== undefined ? unreadTotal > 0 : entriesQuery.hasNextPage || entries.some((item) => !item.state.is_read))
+  function markCurrentViewRead() {
+    if (!canMarkRead || markReadMutation.isPending) return
+    const action = () => {
+      if (scope.kind === "today" && startOfToday().getTime() !== localDay) {
+        toast(t("markReadDateChanged"))
+        return
+      }
+      markReadMutation.mutate({ target: scope, query: deferredSearch })
+    }
+    if (!entriesQuery.hasNextPage) return action()
+    const message = scope.kind !== "today" || unreadTotal === undefined
+      ? t("markAcrossPages")
+      : t("markTodayAcrossPages").replace("{count}", String(unreadTotal))
+    requestConfirmation(message, action)
+  }
   const refreshMutation = useMutation({
     mutationFn: (feedID: string) => refreshFeed(feedID),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["subscriptions"] }),
+    onError: () => toast(t("feedActionFailed")),
   })
-  const markFeedReadMutation = useMutation({
-    mutationFn: (feedID: string) => markEntriesRead({ kind: "feed", id: feedID, title: "" }),
-    onSuccess: invalidateLibrary,
-  })
+  const reportFeedError = () => toast(t("feedActionFailed"))
+  const reportFolderError = () => toast(t("folderActionFailed"))
   const feedUpdateMutation = useMutation({
     mutationFn: ({
       feedID,
@@ -848,10 +883,12 @@ export function AppShell() {
         ...(position !== undefined ? { position } : {}),
         ...(titleOverride !== undefined ? { title_override: titleOverride } : {}),
       }),
+    onError: reportFeedError,
     onSuccess: invalidateLibrary,
   })
   const feedDeleteMutation = useMutation({
     mutationFn: deleteFeed,
+    onError: reportFeedError,
     onSuccess: async (_result, feedID) => {
       if (scope.kind === "feed" && scope.id === feedID) {
         setScope({ kind: "today", title: "Today" })
@@ -918,9 +955,13 @@ export function AppShell() {
       await status.refetch()
     },
   })
-  const pairingCodeMutation = useMutation({ mutationFn: createPairingCode })
+  const pairingCodeMutation = useMutation({
+    mutationFn: createPairingCode,
+    onError: () => toast(t("pairCodeFailed")),
+  })
   const revokeDeviceMutation = useMutation({
     mutationFn: revokeDevice,
+    onError: () => toast(t("revokeFailed")),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["devices"] }),
   })
   const createSyncMutation = useMutation({
@@ -978,16 +1019,14 @@ export function AppShell() {
   const renameFolderMutation = useMutation({
     mutationFn: ({ folderID, name }: { folderID: string; name: string }) =>
       updateFolder(folderID, { name }),
+    onError: reportFolderError,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["folders"] }),
   })
   const moveFolderMutation = useMutation({
     mutationFn: ({ folderID, parentID }: { folderID: string; parentID: string | null }) =>
       updateFolder(folderID, { parent_id: parentID }),
+    onError: reportFolderError,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["folders"] }),
-  })
-  const markEntriesReadMutation = useMutation({
-    mutationFn: (target: LibraryScope) => markEntriesRead(target),
-    onSuccess: invalidateLibrary,
   })
   const reorderFolder = useCallback(
     async (folderID: string, targetID: string, before: boolean) => {
@@ -1002,10 +1041,11 @@ export function AppShell() {
         .filter((item) => item.id !== source.id)
       const targetIndex = siblings.findIndex((item) => item.id === target.id)
       siblings.splice(Math.max(0, targetIndex + (before ? 0 : 1)), 0, source)
-      await Promise.all(siblings.map((item, index) => updateFolder(item.id, { position: index })))
+      const results = await Promise.allSettled(siblings.map((item, index) => updateFolder(item.id, { position: index })))
+      if (results.some((result) => result.status === "rejected")) toast(t("folderActionFailed"))
       await queryClient.invalidateQueries({ queryKey: ["folders"] })
     },
-    [folders.data?.items, queryClient],
+    [folders.data?.items, queryClient, t],
   )
   const reorderFeed = useCallback(
     async (feedID: string, targetFeedID: string, before: boolean) => {
@@ -1020,7 +1060,7 @@ export function AppShell() {
         .filter((item) => item.feed_id !== source.feed_id)
       const targetIndex = siblings.findIndex((item) => item.feed_id === target.feed_id)
       siblings.splice(Math.max(0, targetIndex + (before ? 0 : 1)), 0, source)
-      await Promise.all(
+      const results = await Promise.allSettled(
         siblings.map((item, index) =>
           updateFeed(item.feed_id, {
             position: index,
@@ -1028,9 +1068,13 @@ export function AppShell() {
           }),
         ),
       )
-      await queryClient.invalidateQueries({ queryKey: ["subscriptions"] })
+      if (results.some((result) => result.status === "rejected")) toast(t("feedActionFailed"))
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["subscriptions"] }),
+        queryClient.invalidateQueries({ queryKey: ["entries"] }),
+      ])
     },
-    [queryClient, subscriptions.data?.items],
+    [queryClient, subscriptions.data?.items, t],
   )
   const mergeSubscriptions = useCallback(
     async (feedID: string, targetFeedID: string) => {
@@ -1047,16 +1091,18 @@ export function AppShell() {
         })
         folderID = folder.id
       }
-      await Promise.all([
+      const results = await Promise.allSettled([
         updateFeed(source.feed_id, { folder_id: folderID }),
         updateFeed(target.feed_id, { folder_id: folderID }),
       ])
+      if (results.some((result) => result.status === "rejected")) toast(t("feedActionFailed"))
       await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["entries"] }),
         queryClient.invalidateQueries({ queryKey: ["folders"] }),
         queryClient.invalidateQueries({ queryKey: ["subscriptions"] }),
       ])
     },
-    [createFolderMutation, queryClient, subscriptions.data?.items],
+    [createFolderMutation, queryClient, subscriptions.data?.items, t],
   )
   const createTagMutation = useMutation({
     mutationFn: createTag,
@@ -1281,9 +1327,9 @@ export function AppShell() {
             setOrganizationMode("folders")
             setOrganizationOpen(true)
           }}
-          onMarkFeedRead={(feedID) => markFeedReadMutation.mutate(feedID)}
+          onMarkFeedRead={(feedID) => markReadMutation.mutate({ target: { kind: "feed", id: feedID, title: "" } })}
           onMarkFolderRead={(folderID) =>
-            markEntriesReadMutation.mutate({ kind: "folder", id: folderID, title: "" })
+            markReadMutation.mutate({ target: { kind: "folder", id: folderID, title: "" } })
           }
           onRefreshFeed={(feedID) => refreshMutation.mutate(feedID)}
           onMoveFeed={(feedID, folderID) => feedUpdateMutation.mutate({ feedID, folderID })}
@@ -1292,15 +1338,15 @@ export function AppShell() {
           }
           onRenameFolder={(folderID, name) => renameFolderMutation.mutate({ folderID, name })}
           onCreateSubfolder={(parentID, name) =>
-            createFolderMutation.mutate({ name, parent_id: parentID })
+            createFolderMutation.mutate({ name, parent_id: parentID }, { onError: reportFolderError })
           }
           onDeleteFolder={(folderID) =>
             requestConfirmation(t("deleteFolderConfirmation"), () =>
-              deleteFolderMutation.mutate(folderID),
+              deleteFolderMutation.mutate(folderID, { onError: reportFolderError }),
             )
           }
           onMoveFolder={(folderID, parentID) => moveFolderMutation.mutate({ folderID, parentID })}
-          onMergeFeeds={(feedID, targetFeedID) => void mergeSubscriptions(feedID, targetFeedID)}
+          onMergeFeeds={(feedID, targetFeedID) => void mergeSubscriptions(feedID, targetFeedID).catch(reportFolderError)}
           onReorderFolder={(folderID, targetID, before) =>
             void reorderFolder(folderID, targetID, before)
           }
@@ -1353,21 +1399,28 @@ export function AppShell() {
             <TimelinePane
               scope={scope}
               entries={entries}
+              sourceCounts={sourceCounts}
+              search={deferredSearch}
+              onClearSearch={() => setSearch("")}
               subscriptions={subscriptions.data?.items ?? []}
               selectedEntryID={selectedEntryID}
               viewMode={viewMode}
-              isLoading={entriesQuery.isPending}
+              isLoading={entriesQuery.isPending || (entries.length === 0 && subscriptions.isPending)}
               isFetchingNext={entriesQuery.isFetchingNextPage}
               hasNextPage={entriesQuery.hasNextPage}
-              error={entriesQuery.error}
+              error={entriesQuery.error ?? (entries.length === 0 ? subscriptions.error : null)}
               markReadPending={markReadMutation.isPending}
+              markReadDisabled={!canMarkRead}
               refreshPending={refreshMutation.isPending}
               onScopeChange={setScope}
               onSelect={selectEntry}
               onAdd={() => setAddOpen(true)}
-              onRetry={() => void entriesQuery.refetch()}
+              onRetry={() => {
+                if (subscriptions.isError) void subscriptions.refetch()
+                void entriesQuery.refetch()
+              }}
               onLoadMore={() => void entriesQuery.fetchNextPage()}
-              onMarkAllRead={() => markReadMutation.mutate()}
+              onMarkAllRead={markCurrentViewRead}
               onRefresh={(feedID) => refreshMutation.mutate(feedID)}
               onToggleStar={(entry) => mutateState(entry, { is_starred: !entry.state.is_starred })}
             />
@@ -1509,16 +1562,17 @@ export function AppShell() {
               status={status.data}
               restorePending={restoreMutation.isPending}
               error={
-                restoreMutation.error ??
-                toggleSyncMutation.error ??
-                runSyncMutation.error ??
-                deleteSyncMutation.error ??
-                toggleAIProfileMutation.error ??
-                defaultAIProfileMutation.error ??
-                deleteAIProfileMutation.error
+                preferencesTab === "library" ? restoreMutation.error :
+                preferencesTab === "sync" ? toggleSyncMutation.error ?? runSyncMutation.error ?? deleteSyncMutation.error :
+                preferencesTab === "ai" ? toggleAIProfileMutation.error ?? defaultAIProfileMutation.error ?? deleteAIProfileMutation.error : null
               }
               devices={devices.data?.items ?? []}
+              devicesLoading={devices.isPending}
+              onRetryDevices={devices.isError ? () => void devices.refetch() : undefined}
+              revokingDeviceID={revokeDeviceMutation.isPending ? revokeDeviceMutation.variables : undefined}
               syncAccounts={syncAccounts.data?.items ?? []}
+              syncLoading={syncAccounts.isPending}
+              onRetrySync={syncAccounts.isError ? () => void syncAccounts.refetch() : undefined}
               syncPendingID={
                 runSyncMutation.isPending ? runSyncMutation.variables?.accountID : undefined
               }
@@ -1634,7 +1688,7 @@ export function AppShell() {
               onScopeChange={setScope}
               onAdd={() => setAddOpen(true)}
               onPreferences={() => setPreferencesOpen(true)}
-              onMarkAllRead={() => markReadMutation.mutate()}
+              onMarkAllRead={markCurrentViewRead}
               onFocusSearch={() =>
                 document.querySelector<HTMLInputElement>("#library-search")?.focus()
               }

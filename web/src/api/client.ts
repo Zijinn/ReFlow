@@ -698,15 +698,14 @@ export function listEntries(input: EntryQuery, signal?: AbortSignal): Promise<En
   for (const [key, value] of Object.entries(scopeFilters)) params.set(key, value)
   if (input.query.trim()) params.set("query", input.query.trim())
   if (input.aiLanguage) params.set("ai_language", input.aiLanguage)
-  const cacheKey = entryPageCacheKey(
-    JSON.stringify(input.scope),
-    input.query,
-    input.cursor,
-    input.aiLanguage,
-  )
+  const scopeKey = JSON.stringify(scopeFilters.since ? [input.scope, scopeFilters.since] : input.scope)
+  const cacheKey = entryPageCacheKey(scopeKey, input.query, input.cursor, input.aiLanguage)
+  const firstPageKey = scopeFilters.since && input.cursor
+    ? entryPageCacheKey(scopeKey, input.query, undefined, input.aiLanguage)
+    : undefined
   return request<EntryPage>(`/api/v1/entries?${params.toString()}`, { signal })
     .then((page) => {
-      void writeCache(cacheKey, page, generation)
+      void writeCache(cacheKey, page, generation, firstPageKey)
       return page
     })
     .catch(async (error: unknown) => {

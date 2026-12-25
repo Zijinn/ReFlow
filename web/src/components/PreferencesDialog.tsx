@@ -65,6 +65,7 @@ import {
 } from "../api/client"
 import { canvasPhotoVeilMax, canvasPhotoVeilMin, canvasPhotoVeilSafe } from "../lib/canvas"
 import { CanvasPhotoError, readCanvasPhoto } from "../lib/canvas-photo"
+import { designs, resolveDesign } from "../lib/theme"
 import { displayShortcut, keyboardChord } from "../lib/shortcuts"
 import {
   reorderList,
@@ -91,7 +92,12 @@ interface PreferencesDialogProps {
   restorePending: boolean
   error: Error | null
   devices: Device[]
+  devicesLoading?: boolean
+  onRetryDevices?: () => void
+  revokingDeviceID?: string
   syncAccounts: SyncAccount[]
+  syncLoading?: boolean
+  onRetrySync?: () => void
   syncPendingID?: string
   aiProfiles: AIProfile[]
   aiUsage?: AIUsage
@@ -218,6 +224,8 @@ export function PreferencesDialog(props: PreferencesDialogProps) {
   const setViewMode = useReaderStore((state) => state.setViewMode)
   const setLocale = useReaderStore((state) => state.setLocale)
   const setTheme = useReaderStore((state) => state.setTheme)
+  const design = useReaderStore((state) => resolveDesign(state.design))
+  const setDesign = useReaderStore((state) => state.setDesign)
   const accentTheme = useReaderStore((state) => state.accentTheme)
   const setAccentTheme = useReaderStore((state) => state.setAccentTheme)
   const canvasTheme = useReaderStore((state) => state.canvasTheme)
@@ -447,136 +455,156 @@ export function PreferencesDialog(props: PreferencesDialogProps) {
                           <option value="dark">{t("themeDark")}</option>
                         </select>
                       </section>
-                      <section className="preference-section preference-section--row">
-                        <div>
-                          <h2>{t("accentTheme")}</h2>
-                          <p>{t("accentThemeDescription")}</p>
-                        </div>
-                        <select
-                          className="select-input preference-language"
-                          aria-label={t("accentTheme")}
-                          value={accentTheme}
-                          onChange={(event) => setAccentTheme(event.target.value as AccentTheme)}
-                        >
-                          <option value="academic-blue">{t("themeAcademicBlue")}</option>
-                          <option value="graphite">{t("themeGraphite")}</option>
-                          <option value="forest">{t("themeForest")}</option>
-                          <option value="wine">{t("themeWine")}</option>
-                          <option value="indigo">{t("themeIndigo")}</option>
-                          <option value="warm-paper">{t("themeWarmPaper")}</option>
-                        </select>
-                      </section>
                       <section className="preference-section">
-                        <h2>{t("canvasTheme")}</h2>
-                        <p>{t("canvasThemeDescription")}</p>
-                        {/* 单选一组色卡。这里用 role="group" + aria-pressed 而不是
-                            role="radiogroup"：面板里同类的"多选一"（视图模式、蒙板强度）
-                            都是这个写法，radiogroup 还要接管方向键才合规。 */}
-                        <div className="canvas-theme-grid" role="group" aria-label={t("canvasTheme")}>
-                          {canvasTiers.map((tier) => (
+                        <h2>{t("designTitle")}</h2>
+                        <p>{t("designHint")}</p>
+                        <div className="design-grid" role="group" aria-label={t("designTitle")}>
+                          {designs.map((value) => (
                             <button
-                              className={`canvas-theme-card canvas-theme-card--${tier.value}`}
                               type="button"
-                              key={tier.value}
-                              aria-pressed={canvasTheme === tier.value}
-                              onClick={() => setCanvasTheme(tier.value)}
+                              key={value}
+                              aria-pressed={design === value}
+                              onClick={() => setDesign(value)}
                             >
-                              <span className="canvas-theme-card__wash" aria-hidden="true" />
-                              <span className="canvas-theme-card__label">{t(tier.labelKey)}</span>
+                              <span className="design-preview" data-design={value} aria-hidden="true" />
+                              <span>{t(`design_${value}`)}</span>
+                              {design === value && <Check size={16} weight="bold" aria-hidden="true" />}
                             </button>
                           ))}
                         </div>
                       </section>
-                      <section className="preference-section">
-                        <h2>{t("canvasPhoto")}</h2>
-                        <p>{t("canvasPhotoDescription")}</p>
-                        <div className="canvas-photo-row">
-                          {/* 缩略图不写行内样式：applyCanvas 把 url() 挂在 <html> 的
-                              --canvas-photo-src 上，这一格继承过来就是当前图。 */}
-                          <span
-                            className={
-                              canvasPhoto
-                                ? "canvas-photo-preview"
-                                : "canvas-photo-preview canvas-photo-preview--empty"
-                            }
-                            aria-hidden="true"
-                          />
-                          <div className="button-group">
-                            <input
-                              ref={canvasPhotoInput}
-                              className="sr-only"
-                              type="file"
-                              accept="image/*"
-                              onChange={(event) => {
-                                void selectCanvasPhoto(event.target.files?.[0])
-                              }}
+                      <div hidden={design !== "classic"}>
+                        <section className="preference-section preference-section--row">
+                          <div>
+                            <h2>{t("accentTheme")}</h2>
+                            <p>{t("accentThemeDescription")}</p>
+                          </div>
+                          <select
+                            className="select-input preference-language"
+                            aria-label={t("accentTheme")}
+                            value={accentTheme}
+                            onChange={(event) => setAccentTheme(event.target.value as AccentTheme)}
+                          >
+                            <option value="academic-blue">{t("themeAcademicBlue")}</option>
+                            <option value="graphite">{t("themeGraphite")}</option>
+                            <option value="forest">{t("themeForest")}</option>
+                            <option value="wine">{t("themeWine")}</option>
+                            <option value="indigo">{t("themeIndigo")}</option>
+                            <option value="warm-paper">{t("themeWarmPaper")}</option>
+                          </select>
+                        </section>
+                        <section className="preference-section">
+                          <h2>{t("canvasTheme")}</h2>
+                          <p>{t("canvasThemeDescription")}</p>
+                          {/* 单选一组色卡。这里用 role="group" + aria-pressed 而不是
+                              role="radiogroup"：面板里同类的"多选一"（视图模式、蒙板强度）
+                              都是这个写法，radiogroup 还要接管方向键才合规。 */}
+                          <div className="canvas-theme-grid" role="group" aria-label={t("canvasTheme")}>
+                            {canvasTiers.map((tier) => (
+                              <button
+                                className={`canvas-theme-card canvas-theme-card--${tier.value}`}
+                                type="button"
+                                key={tier.value}
+                                aria-pressed={canvasTheme === tier.value}
+                                onClick={() => setCanvasTheme(tier.value)}
+                              >
+                                <span className="canvas-theme-card__wash" aria-hidden="true" />
+                                <span className="canvas-theme-card__label">{t(tier.labelKey)}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </section>
+                        <section className="preference-section">
+                          <h2>{t("canvasPhoto")}</h2>
+                          <p>{t("canvasPhotoDescription")}</p>
+                          <div className="canvas-photo-row">
+                            {/* 缩略图不写行内样式：applyCanvas 把 url() 挂在 <html> 的
+                                --canvas-photo-src 上，这一格继承过来就是当前图。 */}
+                            <span
+                              className={
+                                canvasPhoto
+                                  ? "canvas-photo-preview"
+                                  : "canvas-photo-preview canvas-photo-preview--empty"
+                              }
+                              aria-hidden="true"
                             />
-                            <button
-                              className="button button--secondary"
-                              type="button"
-                              disabled={canvasPhotoPending}
-                              onClick={() => canvasPhotoInput.current?.click()}
-                            >
-                              {canvasPhotoPending ? (
-                                <CircleNotch className="spin" />
-                              ) : (
-                                <UploadSimple />
-                              )}
-                              {t("canvasPhotoChoose")}
-                            </button>
-                            {canvasPhoto && (
+                            <div className="button-group">
+                              <input
+                                ref={canvasPhotoInput}
+                                className="sr-only"
+                                type="file"
+                                accept="image/*"
+                                onChange={(event) => {
+                                  void selectCanvasPhoto(event.target.files?.[0])
+                                }}
+                              />
                               <button
                                 className="button button--secondary"
                                 type="button"
-                                onClick={() => setCanvasPhoto("")}
+                                disabled={canvasPhotoPending}
+                                onClick={() => canvasPhotoInput.current?.click()}
                               >
-                                <Trash />
-                                {t("canvasPhotoRemove")}
+                                {canvasPhotoPending ? (
+                                  <CircleNotch className="spin" />
+                                ) : (
+                                  <UploadSimple />
+                                )}
+                                {t("canvasPhotoChoose")}
                               </button>
-                            )}
+                              {canvasPhoto && (
+                                <button
+                                  className="button button--secondary"
+                                  type="button"
+                                  onClick={() => setCanvasPhoto("")}
+                                >
+                                  <Trash />
+                                  {t("canvasPhotoRemove")}
+                                </button>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                        {canvasPhotoError && (
-                          <p className="form-error" role="alert">
-                            {canvasPhotoError}
-                          </p>
-                        )}
-                      </section>
-                      {canvasPhoto && (
-                        <section className="preference-section">
-                          <div className="preference-heading">
-                            <h2>{t("canvasPhotoVeil")}</h2>
-                            <output className="range-output" htmlFor="canvas-photo-veil">
-                              {canvasPhotoVeil}%
-                            </output>
-                          </div>
-                          <p>{t("canvasPhotoVeilDescription")}</p>
-                          {/* 连续拉轴，不再是三档：用户要的是"这一档还是糊"，那只有
-                              中间值能满足。步进 1，落到整数百分比才好读。 */}
-                          <input
-                            className="range-input canvas-veil-input"
-                            id="canvas-photo-veil"
-                            type="range"
-                            min={canvasPhotoVeilMin}
-                            max={canvasPhotoVeilMax}
-                            step={1}
-                            value={canvasPhotoVeil}
-                            onChange={(event) => setCanvasPhotoVeil(Number(event.target.value))}
-                          />
-                          <div className="canvas-veil-scale" aria-hidden="true">
-                            <span>{t("canvasPhotoVeilImageEnd")}</span>
-                            <span>{t("canvasPhotoVeilTextEnd")}</span>
-                          </div>
-                          {/* 地板降到拉轴下限后，低于安全值不再被 CSS 的 max() 偷偷顶
-                              回去，代价必须由这一行明说。不加 role="alert"：拖动时它反复
-                              出现/消失，读屏会被刷屏。 */}
-                          {canvasPhotoVeil < canvasPhotoVeilSafe && (
-                            <p className="canvas-veil-hint canvas-veil-hint--low">
-                              {t("canvasPhotoVeilLowWarning")}
+                          {canvasPhotoError && (
+                            <p className="form-error" role="alert">
+                              {canvasPhotoError}
                             </p>
                           )}
                         </section>
-                      )}
+                        {canvasPhoto && (
+                          <section className="preference-section">
+                            <div className="preference-heading">
+                              <h2>{t("canvasPhotoVeil")}</h2>
+                              <output className="range-output" htmlFor="canvas-photo-veil">
+                                {canvasPhotoVeil}%
+                              </output>
+                            </div>
+                            <p>{t("canvasPhotoVeilDescription")}</p>
+                            {/* 连续拉轴，不再是三档：用户要的是"这一档还是糊"，那只有
+                                中间值能满足。步进 1，落到整数百分比才好读。 */}
+                            <input
+                              className="range-input canvas-veil-input"
+                              id="canvas-photo-veil"
+                              type="range"
+                              min={canvasPhotoVeilMin}
+                              max={canvasPhotoVeilMax}
+                              step={1}
+                              value={canvasPhotoVeil}
+                              onChange={(event) => setCanvasPhotoVeil(Number(event.target.value))}
+                            />
+                            <div className="canvas-veil-scale" aria-hidden="true">
+                              <span>{t("canvasPhotoVeilImageEnd")}</span>
+                              <span>{t("canvasPhotoVeilTextEnd")}</span>
+                            </div>
+                            {/* 地板降到拉轴下限后，低于安全值不再被 CSS 的 max() 偷偷顶
+                                回去，代价必须由这一行明说。不加 role="alert"：拖动时它反复
+                                出现/消失，读屏会被刷屏。 */}
+                            {canvasPhotoVeil < canvasPhotoVeilSafe && (
+                              <p className="canvas-veil-hint canvas-veil-hint--low">
+                                {t("canvasPhotoVeilLowWarning")}
+                              </p>
+                            )}
+                          </section>
+                        )}
+                      </div>
                       <section className="preference-section">
                         <h2>{t("timelineView")}</h2>
                         <div
@@ -974,7 +1002,13 @@ export function PreferencesDialog(props: PreferencesDialogProps) {
                     </>
                   )}
 
-                  {props.activeTab === "sync" && (
+                  {props.activeTab === "sync" && (props.onRetrySync ? (
+                    <div role="alert" className="form-error">
+                      {t("syncLoadFailed")} <button type="button" onClick={props.onRetrySync}>{t("retry")}</button>
+                    </div>
+                  ) : props.syncLoading ? (
+                    <p className="preference-empty">{t("loading")}</p>
+                  ) : (
                     <>
                       <CloudProviderGrid
                         accounts={cloudAccounts}
@@ -1011,7 +1045,7 @@ export function PreferencesDialog(props: PreferencesDialogProps) {
                         onDelete={props.onDeleteSyncAccount}
                       />
                     </>
-                  )}
+                  ))}
 
                   {props.activeTab === "library" && (
                     <>
@@ -1048,20 +1082,32 @@ export function PreferencesDialog(props: PreferencesDialogProps) {
                         <div>
                           <h2>{t("retentionTitle")}</h2>
                           <p>{t("retentionDescription")}</p>
+                          {retentionMutation.isError && (
+                            <p className="form-error" role="alert">{t("retentionSaveFailed")}</p>
+                          )}
+                          {preferencesQuery.isError && (
+                            <p className="form-error" role="alert">{t("retentionLoadFailed")}</p>
+                          )}
                         </div>
-                        <select
-                          className="select-input preference-language"
-                          aria-label={t("retentionTitle")}
-                          value={String(retentionDays)}
-                          disabled={retentionMutation.isPending}
-                          onChange={(event) => retentionMutation.mutate(Number(event.target.value))}
-                        >
-                          <option value="0">{t("retentionForever")}</option>
-                          <option value="30">{t("retentionDays30")}</option>
-                          <option value="90">{t("retentionDays90")}</option>
-                          <option value="180">{t("retentionDays180")}</option>
-                          <option value="365">{t("retentionDays365")}</option>
-                        </select>
+                        {preferencesQuery.isError ? (
+                          <button type="button" disabled={preferencesQuery.isFetching} onClick={() => void preferencesQuery.refetch()}>
+                            {t("retry")}
+                          </button>
+                        ) : (
+                          <select
+                            className="select-input preference-language"
+                            aria-label={t("retentionTitle")}
+                            value={retentionMutation.isPending ? retentionMutation.variables : retentionDays}
+                            disabled={preferencesQuery.isPending || retentionMutation.isPending}
+                            onChange={(event) => retentionMutation.mutate(Number(event.target.value))}
+                          >
+                            <option value="0">{t("retentionForever")}</option>
+                            <option value="30">{t("retentionDays30")}</option>
+                            <option value="90">{t("retentionDays90")}</option>
+                            <option value="180">{t("retentionDays180")}</option>
+                            <option value="365">{t("retentionDays365")}</option>
+                          </select>
+                        )}
                       </section>
                       <section className="preference-section preference-section--row">
                         <div>
@@ -1158,14 +1204,24 @@ export function PreferencesDialog(props: PreferencesDialogProps) {
                               type="button"
                               aria-label={`${t("revokeDevice")} ${device.name}`}
                               title={t("revokeDevice")}
-                              onClick={() => props.onRevokeDevice(device.id)}
+                              disabled={Boolean(props.revokingDeviceID)}
+                              onClick={() => setPendingConfirmation({
+                                message: t("confirmRevokeDevice").replace("{name}", () => device.name),
+                                action: () => props.onRevokeDevice(device.id),
+                              })}
                             >
-                              <Trash />
+                              {props.revokingDeviceID === device.id ? <CircleNotch className="spin" /> : <Trash />}
                             </button>
                           </div>
                         ))}
                       </div>
-                      {activeDevices.length === 0 && (
+                      {props.onRetryDevices ? (
+                        <div role="alert" className="form-error">
+                          {t("devicesLoadFailed")} <button type="button" onClick={props.onRetryDevices}>{t("retry")}</button>
+                        </div>
+                      ) : props.devicesLoading ? (
+                        <p className="preference-empty">{t("loading")}</p>
+                      ) : activeDevices.length === 0 && (
                         <p className="preference-empty">{t("noPairedDevices")}</p>
                       )}
                     </section>
@@ -1567,6 +1623,10 @@ function TagsSection(props: {
       </div>
       {tagsQuery.isPending ? (
         <p className="preference-empty">{props.t("loading")}</p>
+      ) : tagsQuery.isError ? (
+        <div role="alert" className="form-error">
+          {props.t("researchTagsLoadFailed")} <button type="button" disabled={tagsQuery.isFetching} onClick={() => void tagsQuery.refetch()}>{props.t("retry")}</button>
+        </div>
       ) : tags.length === 0 ? (
         <p className="preference-empty">{props.t("noTagsYet")}</p>
       ) : (

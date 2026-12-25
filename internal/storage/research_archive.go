@@ -208,6 +208,170 @@ func ListTrash(ctx context.Context, db *sql.DB, profile string) ([]TrashItem, er
 	return out, rows.Err()
 }
 
+// Tasks already in the trash missed ON DELETE SET NULL. Apply it only when
+// the paper is gone for good, so restoring the paper first can keep the link.
+func restoreTaskPaperLinks(ctx context.Context, tx *sql.Tx, profile string, table BackupTable) error {
+	col := slices.Index(table.Columns, "paper_id")
+	if col < 0 {
+		return nil
+	}
+	missing := make(map[string][]*BackupValue)
+	for _, row := range table.Rows {
+		if col >= len(row) {
+			return ErrInvalidRecord
+		}
+		if row[col].Kind == "text" {
+			id := row[col].Text
+			missing[id] = append(missing[id], &row[col])
+		}
+	}
+	for id := range missing {
+		var exists bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM research_papers WHERE profile_id=? AND id=?)`, profile, id).Scan(&exists); err != nil {
+			return err
+		}
+		if exists {
+			delete(missing, id)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+
+	// Trash IDs identify deletions. The original paper IDs are in the snapshots.
+	rows, err := tx.QueryContext(ctx, `SELECT payload FROM research_trash WHERE profile_id=? AND kind='research_papers'
+		AND epoch=(SELECT epoch FROM library_runtime WHERE id=1)`, profile)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var body []byte
+		if err := rows.Scan(&body); err != nil {
+			return err
+		}
+		var data deletedRows
+		if err := json.Unmarshal(body, &data); err != nil {
+			return err
+		}
+		if len(data.Tables) == 0 || data.Tables[0].Name != "research_papers" || len(data.Tables[0].Rows) != 1 {
+			return ErrInvalidRecord
+		}
+		paper := data.Tables[0]
+		id := slices.Index(paper.Columns, "id")
+		if id < 0 || id >= len(paper.Rows[0]) {
+			return ErrInvalidRecord
+		}
+		if _, ok := missing[paper.Rows[0][id].Text]; ok {
+			return errors.New("restore the linked paper first")
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, links := range missing {
+		for _, link := range links {
+			*link = BackupValue{Kind: "null"}
+		}
+	}
+	return nil
+}
+
+// A task deleted after its paper already had its link cleared by ON DELETE
+// SET NULL. Only look in the trash for tasks that are still absent.
+func relinkPaperTasks(ctx context.Context, tx *sql.Tx, profile, paper string, data deletedRows) error {
+	missing := make(map[string]map[string]bool)
+	for table, ids := range map[string][]string{"quick_tasks": data.QuickLinks, "task_items": data.LongLinks} {
+		for _, id := range ids {
+			// Count live tasks even when they have since been linked to another paper.
+			result, err := tx.ExecContext(ctx, "UPDATE "+table+" SET paper_id=COALESCE(paper_id,?) WHERE id=? AND profile_id=?", paper, id, profile)
+			if err != nil {
+				return err
+			}
+			n, err := result.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				if missing[table] == nil {
+					missing[table] = make(map[string]bool)
+				}
+				missing[table][id] = true
+			}
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+
+	rows, err := tx.QueryContext(ctx, `SELECT id,kind,payload FROM research_trash WHERE profile_id=?
+		AND epoch=(SELECT epoch FROM library_runtime WHERE id=1) AND kind IN ('quick_tasks','task_items','task_threads')`, profile)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	updates := make(map[string][]byte)
+	for rows.Next() {
+		var id, kind string
+		var body []byte
+		if err := rows.Scan(&id, &kind, &body); err != nil {
+			return err
+		}
+		table := kind
+		if kind == "task_threads" {
+			table = "task_items"
+		}
+		if missing[table] == nil {
+			continue
+		}
+		// An unreadable neighboring snapshot must not block paper recovery.
+		var snapshot deletedRows
+		if json.Unmarshal(body, &snapshot) != nil || len(snapshot.Tables) == 0 || snapshot.Tables[0].Name != kind {
+			continue
+		}
+		for _, tasks := range snapshot.Tables {
+			if tasks.Name != table || !relinkArchivedTasks(tasks, missing[table], profile, paper) {
+				continue
+			}
+			updates[id], err = json.Marshal(snapshot)
+			if err != nil {
+				return err
+			}
+			break
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for id, body := range updates {
+		if _, err := tx.ExecContext(ctx, `UPDATE research_trash SET payload=? WHERE id=? AND profile_id=?
+			AND epoch=(SELECT epoch FROM library_runtime WHERE id=1)`, body, id, profile); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func relinkArchivedTasks(tasks BackupTable, missing map[string]bool, profile, paper string) bool {
+	id := slices.Index(tasks.Columns, "id")
+	owner := slices.Index(tasks.Columns, "profile_id")
+	link := slices.Index(tasks.Columns, "paper_id")
+	if id < 0 || owner < 0 || link < 0 {
+		return false
+	}
+	changed := false
+	for _, row := range tasks.Rows {
+		if len(row) != len(tasks.Columns) || row[link].Kind != "null" {
+			continue
+		}
+		if row[owner].Kind == "text" && row[owner].Text == profile && row[id].Kind == "text" && missing[row[id].Text] {
+			row[link] = BackupValue{Kind: "text", Text: paper}
+			changed = true
+		}
+	}
+	return changed
+}
+
 // A failed insert (e.g. the owning thread is still in the bin) rolls back
 // the removal of the trash entry as well. Never replace an existing row.
 func ResolveTrash(ctx context.Context, db *sql.DB, profile, id string, restore bool) error {
@@ -238,6 +402,11 @@ func ResolveTrash(ctx context.Context, db *sql.DB, profile, id string, restore b
 		if !slices.Contains([]string{"research_records", "research_papers", "research_paper_tags", "quick_tasks", "task_threads", "task_items", "task_layers", "task_assignments", "task_steps"}, t.Name) {
 			return ErrInvalidRecord
 		}
+		if t.Name == "quick_tasks" || t.Name == "task_items" {
+			if err := restoreTaskPaperLinks(ctx, tx, profile, t); err != nil {
+				return err
+			}
+		}
 		if err := insertBackupTable(ctx, tx, t, nil); err != nil {
 			return err
 		}
@@ -257,12 +426,8 @@ func ResolveTrash(ctx context.Context, db *sql.DB, profile, id string, restore b
 	}
 	if main.Name == "research_papers" {
 		paper := main.Rows[0][slices.Index(main.Columns, "id")].Text
-		for table, ids := range map[string][]string{"quick_tasks": data.QuickLinks, "task_items": data.LongLinks} {
-			for _, key := range ids {
-				if _, err := tx.ExecContext(ctx, "UPDATE "+table+" SET paper_id=? WHERE id=? AND profile_id=? AND paper_id IS NULL", paper, key, profile); err != nil {
-					return err
-				}
-			}
+		if err := relinkPaperTasks(ctx, tx, profile, paper, data); err != nil {
+			return err
 		}
 	}
 	if main.Name == "task_layers" {

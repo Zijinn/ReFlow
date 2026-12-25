@@ -1,4 +1,31 @@
-import type { ThemeMode } from "../store/reader"
+import type { AccentTheme, CanvasTheme, ThemeMode } from "../store/reader"
+import { applyCanvas } from "./canvas"
+
+export const designs = ["classic", "mist", "swiss", "botanical", "tide", "orbit"] as const
+export type Design = (typeof designs)[number]
+
+export function resolveDesign(value: unknown): Design {
+  return designs.find((design) => design === value) ?? "classic"
+}
+
+export function applyDesign(input: {
+  design: Design
+  accent: AccentTheme
+  canvas: CanvasTheme
+  photo: string
+  veil: unknown
+}) {
+  const root = document.documentElement
+  const classic = input.design === "classic"
+  if (classic) delete root.dataset.design
+  else root.dataset.design = input.design
+  root.dataset.accent = classic ? input.accent : "academic-blue"
+  applyCanvas({
+    theme: classic ? input.canvas : "aurora",
+    photo: classic ? input.photo : "",
+    veil: input.veil,
+  })
+}
 
 export type ResolvedTheme = "light" | "dark"
 

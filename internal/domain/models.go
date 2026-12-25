@@ -113,9 +113,17 @@ type EntryAnnotationPatch struct {
 	Note  *string
 }
 
+type EntrySourceCount struct {
+	FeedID string `json:"feed_id"`
+	Title  string `json:"title"`
+	Total  int    `json:"total"`
+	Unread int    `json:"unread"`
+}
+
 type EntryPage struct {
-	Items      []Entry `json:"items"`
-	NextCursor *string `json:"next_cursor"`
+	SourceCounts []EntrySourceCount `json:"source_counts,omitempty"`
+	Items        []Entry            `json:"items"`
+	NextCursor   *string            `json:"next_cursor"`
 }
 
 type EntryFilter struct {

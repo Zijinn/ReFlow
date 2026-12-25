@@ -1,6 +1,7 @@
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 
+import type { Design } from "../lib/theme"
 import type { Locale } from "../lib/i18n"
 import type { LibraryScope, ViewMode } from "../api/types"
 import type { ReaderAnnotation } from "../lib/annotations"
@@ -70,6 +71,7 @@ interface ReaderStore {
   mobileReaderOpen: boolean
   locale: Locale
   theme: ThemeMode
+  design: Design
   accentTheme: AccentTheme
   canvasTheme: CanvasTheme
   canvasPhoto: string
@@ -109,6 +111,7 @@ interface ReaderStore {
   closeMobileReader: () => void
   setLocale: (locale: Locale) => void
   setTheme: (theme: ThemeMode) => void
+  setDesign: (design: Design) => void
   setAccentTheme: (accentTheme: AccentTheme) => void
   setCanvasTheme: (canvasTheme: CanvasTheme) => void
   setCanvasPhoto: (canvasPhoto: string) => void
@@ -137,6 +140,7 @@ const persistedReaderState = (state: ReaderStore) => ({
   shortcuts: state.shortcuts,
   locale: state.locale,
   theme: state.theme,
+  design: state.design,
   accentTheme: state.accentTheme,
   canvasTheme: state.canvasTheme,
   canvasPhoto: state.canvasPhoto,
@@ -173,6 +177,7 @@ export const useReaderStore = create<ReaderStore>()(
       mobileReaderOpen: false,
       locale: "zh-CN",
       theme: "system",
+      design: "classic",
       accentTheme: "academic-blue",
       canvasTheme: "aurora",
       canvasPhoto: "",
@@ -242,6 +247,7 @@ export const useReaderStore = create<ReaderStore>()(
         })),
       setLocale: (locale) => set({ locale }),
       setTheme: (theme) => set({ theme }),
+      setDesign: (design) => set({ design }),
       setAccentTheme: (accentTheme) => set({ accentTheme }),
       setCanvasTheme: (canvasTheme) => set({ canvasTheme }),
       setCanvasPhoto: (canvasPhoto) => set({ canvasPhoto }),

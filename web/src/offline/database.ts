@@ -14,6 +14,7 @@ interface CacheRecord<T = unknown> {
   value: T
   updatedAt: number
   libraryEpoch: string
+  firstPageKey?: string
 }
 
 export interface StateMutationRecord {
@@ -117,7 +118,9 @@ export async function reconcileLibraryEpoch(epoch: string, expectedStoredEpoch?:
   return { changed: changed || localChanged, generation, quarantined }
 }
 
-export async function writeCache<T>(key: string, value: T, expectedGeneration = getGeneration()): Promise<void> {
+export async function writeCache<T>(
+  key: string, value: T, expectedGeneration = getGeneration(), firstPageKey?: string,
+): Promise<void> {
   const database = await openDatabase()
   if (!database || expectedGeneration !== generation || !knownEpoch) return
   const epoch = knownEpoch
@@ -126,7 +129,7 @@ export async function writeCache<T>(key: string, value: T, expectedGeneration = 
   const metadata = await requestPromise<LibraryMetadata | undefined>(transaction.objectStore(metadataStore).get("library"))
   // The metadata guard and put are atomic even with another tab restoring.
   if (expectedGeneration === generation && metadata?.epoch === epoch) {
-    transaction.objectStore(cacheStore).put({ key, value, updatedAt: Date.now(), libraryEpoch: epoch } satisfies CacheRecord<T>)
+    transaction.objectStore(cacheStore).put({ key, value, updatedAt: Date.now(), libraryEpoch: epoch, firstPageKey } satisfies CacheRecord<T>)
   }
   await done
 }
@@ -402,6 +405,7 @@ async function updateCachedEntryState(transaction: IDBTransaction, mutation: Sta
   const store = transaction.objectStore(cacheStore)
   const records = await requestPromise<Array<CacheRecord<EntryPage | Record<string, unknown>>>>(store.getAll())
   const { entryID, patch, deviceTime } = mutation
+  const deltas = new Map<string, { feedID: string; delta: number }>()
   for (const record of records) {
     if (record.libraryEpoch !== mutation.libraryEpoch) continue
     if (record.key.startsWith("entries:")) {
@@ -410,15 +414,31 @@ async function updateCachedEntryState(transaction: IDBTransaction, mutation: Sta
       const items = page.items.map((entry) => {
         if (entry.id !== entryID) return entry
         changed = true
+        if (patch.is_read !== undefined && patch.is_read !== entry.state.is_read) {
+          deltas.set(record.firstPageKey ?? record.key, { feedID: entry.feed_id, delta: patch.is_read ? -1 : 1 })
+        }
         return { ...entry, state: { ...entry.state, ...patch, updated_at: deviceTime } }
       })
-      if (changed) store.put({ ...record, value: { ...page, items }, updatedAt: Date.now() })
+      if (changed) {
+        page.items = items
+        store.put({ ...record, updatedAt: Date.now() })
+      }
     } else if (record.key === entryDetailCacheKey(entryID) || record.key.startsWith(`${entryDetailCacheKey(entryID)}:`)) {
       const entry = record.value as { state?: EntryState }
       if (entry.state) store.put({ ...record,
         value: { ...entry, state: { ...entry.state, ...patch, updated_at: deviceTime } }, updatedAt: Date.now(),
       })
     }
+  }
+  // A change on any cached page affects only its own filtered first-page summary.
+  for (const record of records) {
+    if (record.libraryEpoch !== mutation.libraryEpoch) continue
+    const change = deltas.get(record.key)
+    if (!change) continue
+    const source = (record.value as EntryPage).source_counts?.find(item => item.feed_id === change.feedID)
+    if (!source) continue
+    source.unread = Math.max(0, Math.min(source.total, source.unread + change.delta))
+    store.put({ ...record, updatedAt: Date.now() })
   }
 }
 function quarantineInTransaction(transaction: IDBTransaction, record: StateMutationRecord, reason: QuarantinedMutationRecord["reason"]) {

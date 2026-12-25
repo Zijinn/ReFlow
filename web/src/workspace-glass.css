@@ -42,6 +42,17 @@
   --lg-control-shadow:
     inset 0 1px 1px var(--lg-glint), inset 0 -1px 2px var(--lg-shade),
     0 1px 3px rgb(30 53 91 / 0.11);
+  --lg-active-surface: var(--lg-paper);
+  --lg-active-shadow: inset 0 0 0 1px var(--lg-line), 0 1px 3px rgb(30 53 91 / 0.09);
+  --lg-nav-surface: rgb(249 249 250 / 0.89);
+  --lg-nav-blur: blur(26px) saturate(115%);
+  --lg-nav-quiet: #616670;
+  --lg-nav-glyph: #485e84;
+  --lg-nav-track: rgb(45 53 68 / 0.048);
+  --lg-nav-mark: rgb(41 51 67 / 0.074);
+  --lg-nav-inset: inset 0 1px 4px rgb(18 29 46 / 0.065), inset 0 -1px 1px rgb(255 255 255 / 0.6);
+  --lg-nav-thumb: rgb(255 255 255 / 0.91);
+  --lg-nav-shadow: 0 1px 3px rgb(23 32 47 / 0.08);
   --lg-blur: blur(16px) saturate(124%);
   --lg-light-field:
     radial-gradient(
@@ -89,6 +100,16 @@
     radial-gradient(ellipse at 94% -20%, rgb(83 112 151 / 0.17), transparent 46%),
     linear-gradient(116deg, var(--lg-paper), var(--lg-canvas));
   --lg-control-shadow: inset 0 1px 1px var(--lg-glint), 0 2px 5px #090e155c;
+  --lg-active-surface: color-mix(in srgb, var(--lg-paper), var(--lg-text) 15%);
+  --lg-active-shadow: inset 0 0 0 1px var(--lg-line), 0 1px 3px rgb(0 0 0 / 0.24);
+  --lg-nav-surface: rgb(31 34 40 / 0.94);
+  --lg-nav-quiet: #b6bac3;
+  --lg-nav-glyph: #bdcceb;
+  --lg-nav-track: rgb(0 0 0 / 0.22);
+  --lg-nav-mark: rgb(245 248 255 / 0.112);
+  --lg-nav-inset: inset 0 1px 4px rgb(0 0 0 / 0.16), inset 0 -1px 1px rgb(255 255 255 / 0.065);
+  --lg-nav-thumb: rgb(255 255 255 / 0.135);
+  --lg-nav-shadow: inset 0 1px 1px rgb(255 255 255 / 0.07), 0 1px 3px rgb(0 0 0 / 0.1);
 }
 :root[data-theme][data-accent]:not([data-accent="academic-blue"]) {
   --lg-ink: var(--accent-strong);
@@ -112,21 +133,22 @@
   background: transparent;
 }
 :root[data-theme] .sidebar {
-  background: linear-gradient(154deg, var(--lg-milk) 0% 54%, var(--lg-frost) 87%, var(--lg-shade));
-  border-inline-end: 1px solid var(--lg-line);
-  box-shadow:
-    inset -1px 0 var(--lg-glint),
-    3px 0 10px -8px rgb(51 74 110 / 0.38);
-  -webkit-backdrop-filter: var(--lg-blur);
-  backdrop-filter: var(--lg-blur);
+  background: var(--lg-nav-surface);
+  border-inline-end: 1px solid var(--lg-nav-track);
+  box-shadow: none;
+  -webkit-backdrop-filter: var(--lg-nav-blur);
+  backdrop-filter: var(--lg-nav-blur);
 }
 :root[data-theme] .sidebar .app-view-switch {
   gap: 2px;
   padding: 3px;
-  border: 1px solid var(--lg-line);
-  border-radius: 15px;
-  background: linear-gradient(140deg, var(--lg-frost), var(--lg-shade));
-  box-shadow: inset 0 1px 3px var(--lg-shade);
+}
+:root[data-theme] .sidebar .app-view-switch,
+:root[data-theme] .timeline .timeline-filterbar__scopes {
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--lg-nav-track);
+  box-shadow: var(--lg-nav-inset);
 }
 :root[data-theme] .sidebar .app-view-switch__item {
   min-width: 0;
@@ -135,34 +157,76 @@
   background: transparent;
   box-shadow: none;
 }
-:root[data-theme] .sidebar .app-view-switch__item--active {
-  background: var(--lg-lens);
+:root[data-theme] .sidebar .app-view-switch__item--active,
+:root[data-theme] .timeline .timeline-filterbar__scopes .filter-chip--active {
+  background: var(--lg-nav-thumb);
+  border-color: transparent;
+  border-radius: 9px;
   color: var(--lg-text);
-  box-shadow: var(--lg-control-shadow);
+  box-shadow: var(--lg-nav-shadow);
 }
-:root[data-theme]
-  .sidebar
-  :is(
-    .sidebar-research-nav__item[aria-current="page"],
-    .sidebar-workbench-nav__item[aria-current="page"],
-    .workspace-segment__item--active,
-    .feed-row--active,
-    .folder-row--active
-  ),
+:root[data-theme] .sidebar .workspace-segment,
+:root[data-theme] .sidebar .subscription-section .icon-button:not(:hover, :active, :focus-visible) {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+:root[data-theme] .sidebar .workspace-segment__item--active {
+  background: var(--lg-nav-mark);
+  color: var(--lg-nav-label, var(--lg-text));
+  border-radius: var(--lg-nav-radius, 8px);
+  box-shadow: var(--lg-nav-row-shadow, var(--lg-nav-inset));
+}
+:root[data-theme] .sidebar .sidebar-workbench-nav__item[aria-current="page"][aria-expanded="true"] {
+  background: transparent;
+  color: var(--lg-text);
+  box-shadow: none;
+}
+:root[data-theme] .sidebar :is(
+  .sidebar-workbench-nav__item[aria-current="page"]:not([aria-expanded="true"]),
+  .sidebar-research-nav__item[aria-current="page"],
+  .feed-row--active,
+  .library-group > .folder-row--active,
+  .folder-tree-row:has(.folder-row--active)
+):where(:not(.library-drop-target)) {
+  background: var(--lg-nav-row, linear-gradient(
+    105deg, var(--lg-nav-mark), color-mix(in srgb, var(--lg-nav-mark) 75%, transparent)
+  ));
+  color: var(--lg-nav-label, var(--lg-text));
+  border-radius: var(--lg-nav-radius, 9px);
+  box-shadow: var(--lg-nav-row-shadow, var(--lg-nav-inset));
+}
+:root[data-theme] .sidebar .sidebar-workbench-nav__item:not([aria-current]) {
+  font-weight: 450;
+}
+:root[data-theme] .sidebar .sidebar-research-nav__item:not([aria-current]) {
+  font-weight: 400;
+}
+:root[data-theme] .sidebar
+  :is(.sidebar-workbench-nav__item, .sidebar-research-nav__item):not([aria-current], :hover) {
+  color: var(--lg-nav-quiet);
+}
+:root[data-theme] .sidebar
+  :is(.sidebar-workbench-nav__item, .sidebar-research-nav__item)[aria-current="page"] svg:first-child,
+:root[data-theme] .sidebar :is(.folder-row, .workspace-segment__item--active) svg:first-child {
+  color: var(--lg-nav-glyph);
+}
+:root[data-theme] .sidebar :is(.folder-row--active, .feed-row--active):not(.library-drop-target--before)::before {
+  content: none;
+}
+:root[data-theme] .sidebar .feed-row--active.library-drop-target--before::before {
+  width: auto;
+  transform: none;
+}
+:root[data-theme] .sidebar .folder-row--active {
+  font-weight: var(--fw-semibold);
+}
 :root[data-theme] .preferences-nav__item--active,
 :root[data-theme] .wb-nav-item--active {
-  border: 1px solid transparent;
-  background: var(--lg-selected);
+  background: var(--lg-active-surface);
   color: var(--lg-ink);
   border-radius: 10px;
-  box-shadow: var(--lg-control-shadow);
-}
-:root[data-theme] .sidebar-workbench-nav__item[aria-expanded="true"]:not([aria-current]),
-:root[data-theme] .sidebar-workbench-nav__item[aria-current="page"][aria-expanded="true"] {
-  border: 1px solid transparent;
-  background: var(--lg-lens);
-  color: var(--lg-text);
-  box-shadow: var(--lg-control-shadow);
+  box-shadow: var(--lg-active-shadow);
 }
 :root[data-theme]
   :is(
@@ -183,7 +247,7 @@
   ) {
   border: 1px solid;
   border-color: var(--lg-sheet-edge);
-  border-radius: 17px;
+  border-radius: var(--design-radius, 17px);
   background: var(--lg-sheet);
   box-shadow: var(--lg-lift);
 }
@@ -285,14 +349,7 @@
   border-inline-start: 1px solid var(--lg-line);
   border-radius: 0;
 }
-:root[data-theme]
-  :is(
-    .wb-cal-nav,
-    .wb-view-switch,
-    .wb-tm-tl-mode,
-    .wb-gantt-toolbar,
-    .timeline-filterbar__scopes
-  ) {
+:root[data-theme] :is(.wb-cal-nav, .wb-view-switch, .wb-tm-tl-mode, .wb-gantt-toolbar) {
   border: 1px solid transparent;
   border-radius: 13px;
   background: var(--lg-lens);
@@ -307,11 +364,11 @@
   background: transparent;
   box-shadow: none;
 }
-:root[data-theme] :is(.wb-view-btn--active, .wb-tm-tl-mode--active, .filter-chip--active) {
-  background: var(--lg-selected);
-  border: 1px solid transparent;
+:root[data-theme] .wb-view-btn--active,
+:root[data-theme] .wb-tm-tl-mode--active:not(:focus-visible) {
+  background: var(--lg-active-surface);
   color: var(--lg-ink);
-  box-shadow: var(--lg-control-shadow);
+  box-shadow: var(--lg-active-shadow);
 }
 :root[data-theme]
   :is(.wb-btn--primary, .button--primary, .wb-header .wb-overview-actionbar .wb-btn--primary) {
@@ -414,6 +471,10 @@
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   :root[data-theme] {
     --lg-blur: none;
+    --lg-nav-blur: none;
+    --lg-nav-surface: var(--lg-paper);
+    --lg-nav-inset: inset 0 0 0 1px var(--lg-quiet);
+    --lg-nav-shadow: var(--lg-nav-inset);
     --lg-milk: var(--lg-paper);
     --lg-frost: var(--lg-paper);
     --lg-light-field: var(--lg-paper);
@@ -423,6 +484,7 @@
     --lg-lens: var(--lg-sheet);
     --lg-lift: none;
     --lg-control-shadow: none;
+    --lg-active-shadow: inset 0 0 0 1px var(--lg-quiet);
   }
   :root[data-theme] .dialog-overlay {
     -webkit-backdrop-filter: none;

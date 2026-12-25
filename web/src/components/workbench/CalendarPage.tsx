@@ -7,6 +7,7 @@ import type {
   ResearchPaper,
   TaskThread,
 } from "../../api/types"
+import { useLocalDay } from "../../lib/useLocalDay"
 import { useTranslation } from "../../lib/i18n"
 import { DailyDigestCard } from "./DailyDigest"
 import { daysUntil, displayID, formatDeadline, parseDeadline } from "./utils"
@@ -89,7 +90,8 @@ export function CalendarPage(props: {
   onSelectTask?: (kind: CalendarTaskKind, taskID: string) => void
 }) {
   const { t, locale } = useTranslation()
-  const today = new Date()
+  const dayStart = useLocalDay()
+  const today = useMemo(() => new Date(dayStart), [dayStart])
   const [cursor, setCursor] = useState(() => ({
     year: today.getFullYear(),
     month: today.getMonth(),
@@ -113,12 +115,12 @@ export function CalendarPage(props: {
         paperID: paper.id,
         code,
         title: paper.title.trim() || paper.current_journal.trim() || code,
-        days: daysUntil(date),
+        days: daysUntil(date, today),
       })
       map.set(key, list)
     })
     return map
-  }, [props.papers])
+  }, [props.papers, today])
 
   // Task ranges are a second layer on the same month: completed tasks are
   // deliberately absent, and tasks without any date live below the grid so the
