@@ -336,7 +336,7 @@ func TestDailyResearchBackup(t *testing.T) {
 	}
 	b, err := os.ReadFile(filepath.Join(dir, files[0].Name()))
 	var doc BackupDocument
-	if err != nil || json.Unmarshal(b, &doc) != nil || doc.SchemaVersion != 30 {
+	if err != nil || json.Unmarshal(b, &doc) != nil || doc.SchemaVersion != 31 {
 		t.Fatal("invalid backup", err)
 	}
 	for _, table := range doc.Tables {

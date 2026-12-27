@@ -78,6 +78,40 @@ func TestJournalUpgradeAndRestore(t *testing.T) {
 	check()
 }
 
+func TestJournalConsentSameClockTick(t *testing.T) {
+	ctx := context.Background()
+	db, f := newJournalDB(t)
+	now := time.Now().UTC()
+	set := func(enabled bool) {
+		t.Helper()
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if err := setJournalConsent(ctx, tx, f.ID, enabled, now); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(true)
+	first, err := GetJournalConsent(ctx, db, f)
+	if err != nil || first == nil {
+		t.Fatal("missing consent", err)
+	}
+	set(true)
+	if _, err := SaveJournalSupplement(ctx, db, *first, nil, "HTTP 503"); err != nil {
+		t.Fatal("repeated enable invalidated active request", err)
+	}
+	set(false)
+	set(true)
+	if _, err := SaveJournalSupplement(ctx, db, *first, nil, "HTTP 503"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("re-enabled grant unexpectedly matched", err)
+	}
+}
+
 func TestJournalSupplementStaleResponseCannotWrite(t *testing.T) {
 	ctx := context.Background()
 	db, f := newJournalDB(t)

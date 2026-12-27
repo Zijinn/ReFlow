@@ -129,9 +129,9 @@ func UpgradePortableDocument(document BackupDocument) BackupDocument {
 		}
 		document.SchemaVersion = 29
 	}
-	// Migration 30 only adds local supplemental source consent.
-	if document.SchemaVersion == 29 {
-		document.SchemaVersion = 30
+	// Migrations 30 and 31 only affect local supplemental source consent.
+	if document.SchemaVersion == 29 || document.SchemaVersion == 30 {
+		document.SchemaVersion = 31
 	}
 	return document
 }
