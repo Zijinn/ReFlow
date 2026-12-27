@@ -1,43 +1,38 @@
+import type { LibraryIndex } from "../lib/folders"
 import {
   ArrowsInLineVertical,
   ArrowsOutLineVertical,
   Books,
-  CalendarBlank,
-  CaretDown,
-  CaretRight,
   CircleNotch,
   Flask,
   Funnel,
-  FolderOpen,
   FolderSimplePlus,
   NewspaperClipping,
   Plus,
   Sparkle,
-  SquaresFour,
   Star,
   Tag as TagIcon,
   Tray,
-  TreeStructure,
-  WarningCircle,
 } from "@phosphor-icons/react"
-import { useState, type DragEvent, type MouseEvent, type ReactNode } from "react"
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react"
 
 import type { Folder, LibraryScope, SavedFilter, Subscription, Tag, ViewMode } from "../api/types"
 import { localizedScopeTitle, useTranslation } from "../lib/i18n"
 import { useReaderStore, type AppView } from "../store/reader"
+import { HealthButton } from "./SubscriptionHealth"
 import { Brand } from "./Brand"
 import { FolderContextMenu } from "./FolderContextMenu"
-import { RESEARCH_TABS } from "./workbench/researchTabs"
-import { TASK_VIEWS } from "./workbench/taskViews"
 import { PromptDialog } from "./PromptDialog"
 import { SubscriptionContextMenu } from "./SubscriptionContextMenu"
 
+import { FolderTree } from "./shell/FolderTree"
+import { WorkbenchNavigation } from "./shell/WorkbenchNavigation"
 interface SidebarProps {
+  onHealth?: () => void
   appView: AppView
   onAppViewChange: (view: AppView) => void
   scope: LibraryScope
-  subscriptions: Subscription[]
-  folders: Folder[]
+  index: LibraryIndex
   tags: Tag[]
   savedFilters: SavedFilter[]
   onScopeChange: (scope: LibraryScope) => void
@@ -81,19 +76,40 @@ const workspaceScopes: Array<{ scope: LibraryScope; icon: typeof Sparkle }> = [
 
 export function Sidebar(props: SidebarProps) {
   const { locale, t } = useTranslation()
+  const { index } = props
+  const activeID = props.scope.kind === "feed" ? props.scope.id : null
+  const sourceList = useRef<HTMLDivElement>(null)
+  const revealedID = useRef<string | null>(null)
   const openFolders = useReaderStore((state) => state.openFolders)
   const toggleFolder = useReaderStore((state) => state.toggleFolder)
+  useEffect(() => {
+    if (!activeID || props.appView !== "reader") {
+      revealedID.current = null
+      return
+    }
+    if (revealedID.current === activeID) return
+    // Jumps from health checks and search should also reveal the selected source.
+    const { openFolders, toggleFolder } = useReaderStore.getState()
+    const source = index.byFeed.get(activeID)
+    if (!source) return
+    let parent = source.folder_id
+    const seen = new Set<string>()
+    while (parent && !seen.has(parent)) {
+      seen.add(parent)
+      if (openFolders[parent] === false) toggleFolder(parent)
+      const current = parent
+      parent = index.byID.get(current)?.parent_id ?? null
+    }
+    const frame = requestAnimationFrame(() => {
+      const item = sourceList.current?.querySelector(".feed-row--active")
+      if (item) {
+        item.scrollIntoView?.({ block: "nearest" })
+        revealedID.current = activeID
+      }
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [activeID, props.appView, index])
   const sseState = useReaderStore((state) => state.sseState)
-  const workbenchModule = useReaderStore((state) => state.workbenchModule)
-  const setWorkbenchModule = useReaderStore((state) => state.setWorkbenchModule)
-  const workbenchTab = useReaderStore((state) => state.workbenchTab)
-  const setWorkbenchTab = useReaderStore((state) => state.setWorkbenchTab)
-  const taskView = useReaderStore((state) => state.taskView)
-  const setTaskView = useReaderStore((state) => state.setTaskView)
-  const expandedWorkbenchModules = useReaderStore((state) => state.expandedWorkbenchModules)
-  const toggleWorkbenchModuleExpanded = useReaderStore(
-    (state) => state.toggleWorkbenchModuleExpanded,
-  )
   const sidebarDensity = useReaderStore((state) => state.sidebarDensity)
   const setSidebarDensity = useReaderStore((state) => state.setSidebarDensity)
   const [contextMenu, setContextMenu] = useState<
@@ -169,7 +185,10 @@ export function Sidebar(props: SidebarProps) {
           title={t("switchToReader")}
           onClick={() => props.onAppViewChange("reader")}
         >
-          <NewspaperClipping aria-hidden="true" weight={props.appView === "reader" ? "fill" : "regular"} />
+          <NewspaperClipping
+            aria-hidden="true"
+            weight={props.appView === "reader" ? "fill" : "regular"}
+          />
           <span>{t("reader")}</span>
         </button>
         <button
@@ -187,139 +206,17 @@ export function Sidebar(props: SidebarProps) {
           <span>{t("workbench")}</span>
         </button>
       </nav>
-      {props.appView === "workbench" && (
-        <nav className="sidebar-workbench-nav" aria-label={t("workbench")}>
-          <button
-            className="sidebar-workbench-nav__item"
-            type="button"
-            aria-current={workbenchModule === "calendar" ? "page" : undefined}
-            onClick={() => setWorkbenchModule("calendar")}
-          >
-            <CalendarBlank
-              aria-hidden="true"
-              size={19}
-              weight={workbenchModule === "calendar" ? "fill" : "regular"}
-            />
-            <span>{t("moduleCalendar")}</span>
-          </button>
-          <button
-            className="sidebar-workbench-nav__item"
-            type="button"
-            aria-current={workbenchModule === "tasks" ? "page" : undefined}
-            aria-expanded={expandedWorkbenchModules.tasks}
-            onClick={() => {
-              if (workbenchModule === "tasks") toggleWorkbenchModuleExpanded("tasks")
-              else setWorkbenchModule("tasks")
-            }}
-          >
-            <TreeStructure
-              aria-hidden="true"
-              size={19}
-              weight={workbenchModule === "tasks" ? "fill" : "regular"}
-            />
-            <span>{t("moduleTasks")}</span>
-            {expandedWorkbenchModules.tasks ? (
-              <CaretDown aria-hidden="true" size={14} className="sidebar-workbench-nav__chevron" />
-            ) : (
-              <CaretRight aria-hidden="true" size={14} className="sidebar-workbench-nav__chevron" />
-            )}
-          </button>
-          {expandedWorkbenchModules.tasks && (
-            <div
-              id="sidebar-task-nav"
-              className="sidebar-research-nav sidebar-task-nav"
-              role="group"
-              aria-label={t("moduleTasks")}
-            >
-              {TASK_VIEWS.map((entry) => (
-                <button
-                  key={entry.id}
-                  className="sidebar-research-nav__item sidebar-task-nav__item"
-                  type="button"
-                  aria-current={
-                    workbenchModule === "tasks" && taskView === entry.id ? "page" : undefined
-                  }
-                  onClick={() => {
-                    setWorkbenchModule("tasks")
-                    setTaskView(entry.id)
-                  }}
-                >
-                  <entry.Icon
-                    aria-hidden="true"
-                    size={16}
-                    weight={
-                      workbenchModule === "tasks" && taskView === entry.id ? "fill" : "regular"
-                    }
-                  />
-                  <span>{t(entry.labelKey)}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          <button
-            className="sidebar-workbench-nav__item"
-            type="button"
-            aria-current={workbenchModule === "research" ? "page" : undefined}
-            aria-expanded={expandedWorkbenchModules.research}
-            onClick={() => {
-              if (workbenchModule === "research") toggleWorkbenchModuleExpanded("research")
-              else setWorkbenchModule("research")
-            }}
-          >
-            <SquaresFour
-              aria-hidden="true"
-              size={19}
-              weight={workbenchModule === "research" ? "fill" : "regular"}
-            />
-            <span>{t("moduleResearch")}</span>
-            {expandedWorkbenchModules.research ? (
-              <CaretDown aria-hidden="true" size={14} className="sidebar-workbench-nav__chevron" />
-            ) : (
-              <CaretRight aria-hidden="true" size={14} className="sidebar-workbench-nav__chevron" />
-            )}
-          </button>
-          {expandedWorkbenchModules.research && (
-            <div
-              id="sidebar-research-nav"
-              className="sidebar-research-nav"
-              role="group"
-              aria-label={t("moduleResearch")}
-            >
-              {RESEARCH_TABS.map((entry) => (
-                <button
-                  key={entry.id}
-                  className="sidebar-research-nav__item"
-                  type="button"
-                  aria-current={
-                    workbenchModule === "research" && workbenchTab === entry.id ? "page" : undefined
-                  }
-                  onClick={() => {
-                    setWorkbenchModule("research")
-                    setWorkbenchTab(entry.id)
-                  }}
-                >
-                  <entry.Icon
-                    aria-hidden="true"
-                    size={16}
-                    weight={
-                      workbenchModule === "research" && workbenchTab === entry.id
-                        ? "fill"
-                        : "regular"
-                    }
-                  />
-                  <span>{t(entry.labelKey)}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </nav>
-      )}
+      {props.appView === "workbench" && <WorkbenchNavigation />}
       <nav className="workspace-segment" aria-label={t("libraryViews")}>
         {workspaceScopes.map(({ scope, icon: Icon }) => {
           const active = props.scope.kind === scope.kind
           return (
             <button
-              className={active ? "workspace-segment__item workspace-segment__item--active" : "workspace-segment__item"}
+              className={
+                active
+                  ? "workspace-segment__item workspace-segment__item--active"
+                  : "workspace-segment__item"
+              }
               key={scope.kind}
               type="button"
               aria-current={active ? "page" : undefined}
@@ -339,6 +236,9 @@ export function Sidebar(props: SidebarProps) {
       >
         <div className="library-toolbar">
           <h2 id="subscriptions-title">{t("subscriptions")}</h2>
+          {props.onHealth && (
+            <HealthButton subscriptions={index.subscriptions} onClick={props.onHealth} />
+          )}
           <button
             className="icon-button icon-button--small"
             type="button"
@@ -374,7 +274,7 @@ export function Sidebar(props: SidebarProps) {
             <FolderSimplePlus />
           </button>
         </div>
-        <div className="subscription-scroll">
+        <div className="subscription-scroll" ref={sourceList}>
           {props.savedFilters.length > 0 && (
             <div className="library-group">
               <h3>{t("filters")}</h3>
@@ -431,8 +331,7 @@ export function Sidebar(props: SidebarProps) {
           )}
           <div className="library-group library-group--tree">
             <FolderTree
-              folders={props.folders}
-              subscriptions={props.subscriptions}
+              index={index}
               scope={props.scope}
               openFolders={openFolders}
               onToggleFolder={toggleFolder}
@@ -445,7 +344,7 @@ export function Sidebar(props: SidebarProps) {
               onReorderFolder={props.onReorderFolder}
               onReorderFeed={props.onReorderFeed}
             />
-            {props.folders.length === 0 && props.subscriptions.length === 0 && (
+            {index.folders.length === 0 && index.subscriptions.length === 0 && (
               <div className="sidebar-library-empty">
                 <Tray aria-hidden="true" />
                 <span>{t("noSubscriptions")}</span>
@@ -469,7 +368,7 @@ export function Sidebar(props: SidebarProps) {
       {contextMenu?.kind === "subscription" && (
         <SubscriptionContextMenu
           subscription={contextMenu.subscription}
-          folders={props.folders}
+          folders={index.folders}
           position={contextMenu.position}
           onClose={() => setContextMenu(null)}
           onRename={() =>
@@ -508,9 +407,7 @@ export function Sidebar(props: SidebarProps) {
               currentName: contextMenu.folder.name,
             })
           }
-          onNewSubfolder={() =>
-            setPromptState({ mode: "create", parentID: contextMenu.folder.id })
-          }
+          onNewSubfolder={() => setPromptState({ mode: "create", parentID: contextMenu.folder.id })}
           onMarkAllRead={() => props.onMarkFolderRead(contextMenu.folder.id)}
           onDelete={() => props.onDeleteFolder(contextMenu.folder.id)}
         />
@@ -530,362 +427,5 @@ export function Sidebar(props: SidebarProps) {
         onCancel={() => setPromptState(null)}
       />
     </aside>
-  )
-}
-
-type DragItem = { type: "subscription" | "folder"; id: string }
-type DropPosition = "before" | "after" | "inside"
-type DropIndicator = { id: string; position: DropPosition }
-
-const DRAG_MIME = "application/x-reflow-library"
-
-function FolderTree(props: {
-  folders: Folder[]
-  subscriptions: Subscription[]
-  scope: LibraryScope
-  openFolders: Record<string, boolean>
-  onToggleFolder: (folderID: string) => void
-  onScopeChange: (scope: LibraryScope) => void
-  onContextMenu: (event: MouseEvent, subscription: Subscription) => void
-  onFolderContextMenu: (event: MouseEvent, folder: Folder) => void
-  onMoveFeed: (feedID: string, folderID: string | null) => void
-  onMoveFolder: (folderID: string, parentID: string | null) => void
-  onMergeFeeds: (feedID: string, targetFeedID: string) => void
-  onReorderFolder: (folderID: string, targetID: string, before: boolean) => void
-  onReorderFeed: (feedID: string, targetID: string, before: boolean) => void
-}) {
-  const { t } = useTranslation()
-  const [dragging, setDragging] = useState<DragItem | null>(null)
-  const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null)
-
-  const folderByID = new Map(props.folders.map((folder) => [folder.id, folder]))
-  const childrenByParent = new Map<string | null, Folder[]>()
-  const subscriptionsByFolder = new Map<string | null, Subscription[]>()
-  for (const folder of props.folders) {
-    const parent = folder.parent_id ?? null
-    const children = childrenByParent.get(parent) ?? []
-    children.push(folder)
-    childrenByParent.set(parent, children)
-  }
-  for (const subscription of props.subscriptions) {
-    const folderID = subscription.folder_id ?? null
-    const items = subscriptionsByFolder.get(folderID) ?? []
-    items.push(subscription)
-    subscriptionsByFolder.set(folderID, items)
-  }
-
-  // Descendant lookup is used to block dropping a folder into itself or its
-  // own children — the backend rejects the cycle with a 409, so hide the
-  // affordance up front instead of failing after the drop.
-  const descendantIDs = (folderID: string) => {
-    const ids = new Set<string>()
-    const walk = (parentID: string) => {
-      for (const child of childrenByParent.get(parentID) ?? []) {
-        ids.add(child.id)
-        walk(child.id)
-      }
-    }
-    walk(folderID)
-    return ids
-  }
-  // A folder can only be dropped onto a target that is NOT inside its own
-  // subtree. Check the dragged folder's descendants, not the target's.
-  const folderDropBlocked = (draggedID: string, targetID: string) =>
-    draggedID === targetID || descendantIDs(draggedID).has(targetID)
-
-  const dragPayload = (event: DragEvent): DragItem | null => {
-    try {
-      return JSON.parse(event.dataTransfer.getData(DRAG_MIME)) as DragItem
-    } catch {
-      return null
-    }
-  }
-  const allowDrop = (event: DragEvent) => {
-    event.preventDefault()
-    event.dataTransfer.dropEffect = "move"
-  }
-  const clearDragState = () => {
-    setDragging(null)
-    setDropIndicator(null)
-  }
-  const clearDropIndicator = (event: DragEvent) => {
-    const nextTarget = event.relatedTarget
-    if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget)) return
-    setDropIndicator(null)
-  }
-  const dropZone = (event: DragEvent): "before" | "after" | "merge" => {
-    const rect = event.currentTarget.getBoundingClientRect()
-    const ratio = (event.clientY - rect.top) / rect.height
-    if (ratio < 0.28) return "before"
-    if (ratio > 0.72) return "after"
-    return "merge"
-  }
-  const startDrag = (event: DragEvent, item: DragItem) => {
-    event.dataTransfer.effectAllowed = "move"
-    event.dataTransfer.setData(DRAG_MIME, JSON.stringify(item))
-    setDragging(item)
-  }
-
-  const renderSubscription = (subscription: Subscription, depth: number) => {
-    const active = props.scope.kind === "feed" && props.scope.id === subscription.feed_id
-    const indicator =
-      dropIndicator?.id === `subscription:${subscription.feed_id}` ? dropIndicator.position : null
-    const draggable = dragging?.type === "subscription" && dragging.id !== subscription.feed_id
-    return (
-      <button
-        className={[
-          "feed-row feed-row--nested",
-          active ? "feed-row--active" : "",
-          indicator ? `library-drop-target library-drop-target--${indicator}` : "",
-        ]
-          .filter(Boolean)
-          .join(" ")}
-        style={{ paddingLeft: `calc(var(--space-5) + ${depth} * var(--space-7))` }}
-        key={subscription.id}
-        type="button"
-        draggable
-        aria-current={active ? "page" : undefined}
-        onDragStart={(event) =>
-          startDrag(event, { type: "subscription", id: subscription.feed_id })
-        }
-        onDragEnd={clearDragState}
-        onDragOver={(event) => {
-          allowDrop(event)
-          if (!draggable) return
-          const zone = dropZone(event)
-          setDropIndicator({
-            id: `subscription:${subscription.feed_id}`,
-            position: zone === "merge" ? "inside" : zone,
-          })
-        }}
-        onDragLeave={clearDropIndicator}
-        onDrop={(event) => {
-          event.preventDefault()
-          event.stopPropagation()
-          clearDragState()
-          const source = dragPayload(event)
-          if (!source || source.type !== "subscription" || source.id === subscription.feed_id)
-            return
-          const zone = dropZone(event)
-          if (zone === "merge") {
-            props.onMergeFeeds(source.id, subscription.feed_id)
-            return
-          }
-          const sourceItem = props.subscriptions.find((item) => item.feed_id === source.id)
-          if (sourceItem && sourceItem.folder_id !== subscription.folder_id) {
-            props.onMoveFeed(source.id, subscription.folder_id)
-          } else {
-            props.onReorderFeed(source.id, subscription.feed_id, zone === "before")
-          }
-        }}
-        onClick={() =>
-          props.onScopeChange({ kind: "feed", id: subscription.feed_id, title: subscription.title })
-        }
-        onContextMenu={(event) => props.onContextMenu(event, subscription)}
-      >
-        <span className="feed-row__mark" aria-hidden="true">
-          <span>{subscription.title.slice(0, 1).toUpperCase()}</span>
-          {subscription.icon_url && (
-            <img
-              src={subscription.icon_url}
-              alt=""
-              loading="lazy"
-              referrerPolicy="no-referrer"
-              onError={(event) => {
-                event.currentTarget.hidden = true
-              }}
-            />
-          )}
-        </span>
-        <span className="feed-row__title">{subscription.title}</span>
-        {subscription.failure_count > 0 && (
-          <span
-            className="feed-row__alert"
-            role="img"
-            aria-label={t("feedFailing")}
-            title={`${t("feedFailing")} ×${subscription.failure_count}${
-              subscription.last_error_message
-                ? ` · ${t("feedFailingDetail")}: ${subscription.last_error_message}`
-                : ""
-            }`}
-          >
-            <WarningCircle weight="fill" />
-          </span>
-        )}
-        {!subscription.hide_from_timeline && (
-          <span className="feed-row__count">{subscription.unread_count}</span>
-        )}
-      </button>
-    )
-  }
-
-  const renderLevel = (parentID: string | null, depth: number, ancestors: string[]): ReactNode[] => {
-    const children = childrenByParent.get(parentID) ?? []
-    const rows: ReactNode[] = []
-    for (const subscription of subscriptionsByFolder.get(parentID) ?? []) {
-      rows.push(renderSubscription(subscription, depth))
-    }
-    for (const folder of children) {
-      const active = props.scope.kind === "folder" && props.scope.id === folder.id
-      const childFolders = childrenByParent.get(folder.id) ?? []
-      const directSubscriptions = subscriptionsByFolder.get(folder.id) ?? []
-      const hasChildren = childFolders.length > 0 || directSubscriptions.length > 0
-      const unread = directSubscriptions.reduce(
-        (total, subscription) => total + (subscription.hide_from_timeline ? 0 : subscription.unread_count),
-        0,
-      )
-      const expanded = props.openFolders[folder.id] ?? true
-      const indicator = dropIndicator?.id === `folder:${folder.id}` ? dropIndicator.position : null
-      // Block when the dragged folder's own subtree contains this row — that
-      // drop would create a cycle. Self is included via folderDropBlocked.
-      const draggingBlocked =
-        dragging !== null &&
-        dragging.type === "folder" &&
-        folderDropBlocked(dragging.id, folder.id)
-
-      rows.push(
-        <div
-          className={[
-            "folder-tree-row",
-            indicator ? `library-drop-target library-drop-target--${indicator}` : "",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-          key={folder.id}
-          style={{ paddingLeft: `calc(var(--space-5) + ${depth} * var(--space-7))` }}
-          draggable
-          onDragStart={(event) => startDrag(event, { type: "folder", id: folder.id })}
-          onDragEnd={clearDragState}
-          onDragOver={(event) => {
-            allowDrop(event)
-            if (!dragging || draggingBlocked) return
-            if (dragging.type === "subscription") {
-              setDropIndicator({ id: `folder:${folder.id}`, position: "inside" })
-              return
-            }
-            const zone = dropZone(event)
-            setDropIndicator({
-              id: `folder:${folder.id}`,
-              position: zone === "merge" ? "inside" : zone,
-            })
-          }}
-          onDragLeave={clearDropIndicator}
-          onDrop={(event) => {
-            event.preventDefault()
-            event.stopPropagation()
-            clearDragState()
-            const source = dragPayload(event)
-            if (!source || source.id === folder.id) return
-            if (source.type === "subscription") {
-              props.onMoveFeed(source.id, folder.id)
-              return
-            }
-            if (folderDropBlocked(source.id, folder.id)) return
-            const zone = dropZone(event)
-            if (zone === "merge") {
-              props.onMoveFolder(source.id, folder.id)
-              return
-            }
-            const sourceFolder = folderByID.get(source.id)
-            if (sourceFolder && sourceFolder.parent_id !== folder.parent_id) {
-              props.onMoveFolder(source.id, folder.parent_id ?? null)
-              return
-            }
-            props.onReorderFolder(source.id, folder.id, zone === "before")
-          }}
-          onContextMenu={(event) => props.onFolderContextMenu(event, folder)}
-        >
-          <button
-            className={active ? "folder-row folder-row--active" : "folder-row"}
-            type="button"
-            aria-current={active ? "page" : undefined}
-            aria-expanded={hasChildren ? expanded : undefined}
-            onClick={() => {
-              props.onScopeChange({ kind: "folder", id: folder.id, title: folder.name })
-              if (hasChildren) props.onToggleFolder(folder.id)
-            }}
-          >
-            <FolderOpen aria-hidden="true" weight={active ? "fill" : "regular"} />
-            <span>{folder.name}</span>
-            <span className="folder-row__count">{unread}</span>
-          </button>
-          {hasChildren && (
-            <button
-              className="folder-row__toggle"
-              type="button"
-              aria-label={expanded ? t("collapseFolder") : t("expandFolder")}
-              title={expanded ? t("collapseFolder") : t("expandFolder")}
-              aria-expanded={expanded}
-              onClick={() => props.onToggleFolder(folder.id)}
-            >
-              {expanded ? <CaretDown aria-hidden="true" /> : <CaretRight aria-hidden="true" />}
-            </button>
-          )}
-        </div>,
-      )
-      // Ancestors guard against folder-parent cycles in stored data — such a
-      // folder (and its subtree) is reachable from neither the root nor any
-      // orphan fallback, so rendering it would loop forever.
-      if (expanded && !ancestors.includes(folder.id)) {
-        rows.push(...renderLevel(folder.id, depth + 1, [...ancestors, folder.id]))
-      }
-    }
-    return rows
-  }
-
-  const rows = renderLevel(null, 0, [])
-  // Folders whose parent chain never reaches the root (broken reference or a
-  // stored cycle) render once at the bottom so they stay manageable.
-  const renderedIDs = new Set<string>()
-  for (const folder of props.folders) {
-    if (renderedIDs.has(folder.id)) continue
-    let cursor: Folder | undefined = folder
-    const chain: string[] = []
-    while (cursor && cursor.parent_id && !renderedIDs.has(cursor.id) && !chain.includes(cursor.id)) {
-      chain.push(cursor.id)
-      cursor = folderByID.get(cursor.parent_id)
-    }
-    if (cursor && !cursor.parent_id) {
-      // Reachable from the root — already rendered by renderLevel(null).
-      for (const id of chain) renderedIDs.add(id)
-      continue
-    }
-    rows.push(...renderLevel(folder.parent_id ?? null, 0, []))
-    for (const orphan of childrenByParent.get(folder.parent_id ?? null) ?? []) {
-      renderedIDs.add(orphan.id)
-    }
-  }
-
-  const rootIndicator = dropIndicator?.id === "root" ? dropIndicator.position : null
-  return (
-    <div
-      className={rootIndicator ? "folder-tree folder-tree--drop-target" : "folder-tree"}
-      onDragOver={(event) => {
-        if (!dragging) return
-        const target = event.target as HTMLElement
-        if (target.closest(".folder-tree-row") || target.closest(".feed-row--nested")) return
-        allowDrop(event)
-        setDropIndicator({ id: "root", position: "inside" })
-      }}
-      onDragLeave={(event) => {
-        if (event.currentTarget.contains(event.relatedTarget as Node)) return
-        setDropIndicator(null)
-      }}
-      onDrop={(event) => {
-        const source = dragPayload(event)
-        if (!source) return
-        event.preventDefault()
-        clearDragState()
-        if (source.type === "subscription") {
-          const item = props.subscriptions.find((entry) => entry.feed_id === source.id)
-          if (item?.folder_id) props.onMoveFeed(source.id, null)
-          return
-        }
-        const item = folderByID.get(source.id)
-        if (item?.parent_id) props.onMoveFolder(source.id, null)
-      }}
-    >
-      {rows}
-    </div>
   )
 }

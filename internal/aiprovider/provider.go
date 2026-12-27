@@ -155,20 +155,9 @@ func providerHTTPError(status int, cause error) error {
 const maxModelListBytes = 2 << 20
 
 func ListModels(ctx context.Context, provider, endpoint, apiKey string, client *http.Client) ([]string, error) {
-	base, err := url.Parse(strings.TrimSpace(endpoint))
-	if err != nil || base.Hostname() == "" || base.User != nil || (base.Scheme != "http" && base.Scheme != "https") || base.RawQuery != "" || base.ForceQuery || base.Fragment != "" {
-		return nil, errors.New("AI models require an HTTP or HTTPS base URL without credentials, query or fragment")
-	}
-	path := strings.TrimRight(base.EscapedPath(), "/")
-	base.Path, base.RawPath = "", ""
-	var target string
-	switch provider {
-	case "openai_compatible":
-		target = base.String() + strings.TrimSuffix(path, "/chat/completions") + "/models"
-	case "ollama":
-		target = base.String() + strings.TrimSuffix(path, "/api/chat") + "/api/tags"
-	default:
-		return nil, errors.New("unsupported AI provider")
+	target, err := modelsEndpoint(provider, endpoint)
+	if err != nil {
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -205,6 +194,30 @@ func ListModels(ctx context.Context, provider, endpoint, apiKey string, client *
 	if err != nil || len(body) > maxModelListBytes {
 		return nil, invalid
 	}
+	return parseModelList(body, provider, apiKey, invalid)
+}
+
+func modelsEndpoint(provider, endpoint string) (string, error) {
+	base, err := url.Parse(strings.TrimSpace(endpoint))
+	if err != nil || base.Hostname() == "" || base.User != nil || (base.Scheme != "http" && base.Scheme != "https") || base.RawQuery != "" || base.ForceQuery || base.Fragment != "" {
+		return "", errors.New("AI models require an HTTP or HTTPS base URL without credentials, query or fragment")
+	}
+	path := strings.TrimRight(base.EscapedPath(), "/")
+	base.Path, base.RawPath = "", ""
+	var target string
+	switch provider {
+	case "openai_compatible":
+		target = base.String() + strings.TrimSuffix(path, "/chat/completions") + "/models"
+	case "ollama":
+		target = base.String() + strings.TrimSuffix(path, "/api/chat") + "/api/tags"
+	default:
+		return "", errors.New("unsupported AI provider")
+	}
+
+	return target, nil
+}
+
+func parseModelList(body []byte, provider, apiKey string, invalid error) ([]string, error) {
 	var result struct {
 		Data []struct {
 			ID string `json:"id"`

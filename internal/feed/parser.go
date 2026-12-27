@@ -132,6 +132,9 @@ func normalizeItem(parser *Parser, item *gofeed.Item, baseURL string, fallbackTi
 	}
 	identityHash := ComputeIdentityHash(title, author, identityPublishedAt, plainText)
 	doi := feedItemDOI(item)
+	if doi == "" {
+		doi = domain.ArticleDOI(valuePointer(canonicalURL))
+	}
 
 	return domain.ParsedEntry{
 		GUID:          stringValuePointer(strings.TrimSpace(item.GUID)),

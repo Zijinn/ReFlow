@@ -29,30 +29,45 @@ type Feed struct {
 	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
+type JournalSupplement struct {
+	ExistingFeedID string  `json:"existing_feed_id,omitempty"`
+	Provider       string  `json:"provider"`
+	Enabled        bool    `json:"enabled"`
+	Active         bool    `json:"active"`
+	LastCheckedAt  *string `json:"last_checked_at"`
+	LastSuccessAt  *string `json:"last_success_at"`
+	LastError      *string `json:"last_error"`
+}
+
 type Subscription struct {
-	ID                     string    `json:"id"`
-	ProfileID              string    `json:"-"`
-	FeedID                 string    `json:"feed_id"`
-	FolderID               *string   `json:"folder_id"`
-	Position               int       `json:"position"`
-	Title                  string    `json:"title"`
-	IconURL                *string   `json:"icon_url"`
-	FeedURL                string    `json:"feed_url"`
-	SiteURL                *string   `json:"site_url"`
-	UnreadCount            int       `json:"unread_count"`
-	FailureCount           int       `json:"failure_count"`
-	LastErrorCode          *string   `json:"last_error_code"`
-	LastErrorMessage       *string   `json:"last_error_message"`
-	LastSuccessAt          *string   `json:"last_success_at"`
-	ViewMode               string    `json:"view_mode"`
-	RefreshPolicy          string    `json:"refresh_policy"`
-	RefreshIntervalMinutes int       `json:"refresh_interval_minutes"`
-	HideFromTimeline       bool      `json:"hide_from_timeline"`
-	CreatedAt              time.Time `json:"created_at"`
-	UpdatedAt              time.Time `json:"updated_at"`
+	PrimaryPublishedAt     *string            `json:"primary_published_at"`
+	LatestPublishedAt      *string            `json:"latest_published_at"`
+	NextCheckAt            *string            `json:"next_check_at"`
+	Supplement             *JournalSupplement `json:"supplement,omitempty"`
+	ID                     string             `json:"id"`
+	ProfileID              string             `json:"-"`
+	FeedID                 string             `json:"feed_id"`
+	FolderID               *string            `json:"folder_id"`
+	Position               int                `json:"position"`
+	Title                  string             `json:"title"`
+	IconURL                *string            `json:"icon_url"`
+	FeedURL                string             `json:"feed_url"`
+	SiteURL                *string            `json:"site_url"`
+	UnreadCount            int                `json:"unread_count"`
+	FailureCount           int                `json:"failure_count"`
+	LastErrorCode          *string            `json:"last_error_code"`
+	LastErrorMessage       *string            `json:"last_error_message"`
+	LastSuccessAt          *string            `json:"last_success_at"`
+	ViewMode               string             `json:"view_mode"`
+	RefreshPolicy          string             `json:"refresh_policy"`
+	RefreshIntervalMinutes int                `json:"refresh_interval_minutes"`
+	HideFromTimeline       bool               `json:"hide_from_timeline"`
+	CreatedAt              time.Time          `json:"created_at"`
+	UpdatedAt              time.Time          `json:"updated_at"`
 }
 
 type SubscriptionPatch struct {
+	SupplementEnabled      *bool
 	SetFolderID            bool
 	FolderID               *string
 	SetTitleOverride       bool

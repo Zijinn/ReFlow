@@ -1,85 +1,33 @@
-import * as DropdownMenu from "@radix-ui/react-dropdown-menu"
+import { useQuickTasks } from "./useWorkbenchData"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   Archive,
-  ArrowsClockwise,
-  BellSimple,
   CalendarBlank,
-  CaretDown,
   Check,
-  CloudArrowDown,
-  CloudArrowUp,
-  GearSix,
   Lightning,
   Plus,
   Trash,
   WarningCircle,
 } from "@phosphor-icons/react"
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
-import {
-  APIError,
-  createQuickTask,
-  deleteQuickTask,
-  getDidaSyncStatus,
-  getRemindersSyncStatus,
-  listQuickTasks,
-  pullTasksFromDida,
-  pushTasksToDida,
-  syncTasksWithReminders,
-  updateQuickTask,
-} from "../../api/client"
-import type { QuickTask, RemindersSyncDirection, RemindersSyncResult } from "../../api/types"
-import { openAutomationSettings } from "../../lib/desktop"
+import { createQuickTask, deleteQuickTask, listQuickTasks, updateQuickTask } from "../../api/client"
+import type { QuickTask } from "../../api/types"
 import { useTranslation } from "../../lib/i18n"
 import { useOnlineState } from "../../lib/online"
 import { toast } from "../../store/toast"
 import type { TaskFocus } from "../../store/reader"
 import { ConfirmDialog } from "../ConfirmDialog"
-import { GanttDays, GanttToolbar } from "./gantt"
-import { ganttBar, useGanttWindow } from "./ganttUtils"
+import { GanttDays, GanttToolbar, GanttTrack } from "./gantt"
+import { useGanttWindow } from "./ganttUtils"
 import { DatePickerCell, EmptyState, InlineText } from "./shared"
 import { QUICK_TASK_QUERY_KEY } from "./taskQueryKeys"
 import "./gantt.css"
-import { daysUntil, parseDeadline, taskUrgency } from "./utils"
+import { taskUrgency } from "./utils"
 
-function isOverdue(task: QuickTask): boolean {
-  if (task.completed) return false
-  const due = parseDeadline(task.due_date)
-  return due !== null && daysUntil(due) < 0
-}
-
-type QuickTaskGroup = "overdue" | "today" | "next7" | "later" | "unscheduled"
-
-const quickTaskGroups: QuickTaskGroup[] = ["overdue", "today", "next7", "later", "unscheduled"]
-
-function quickTaskGroup(task: QuickTask, now: Date): QuickTaskGroup {
-  const due = parseDeadline(task.due_date)
-  if (!due) return "unscheduled"
-  const days = daysUntil(due, now)
-  if (days < 0) return "overdue"
-  if (days === 0) return "today"
-  if (days <= 7) return "next7"
-  return "later"
-}
-
-function compareQuickTasks(left: QuickTask, right: QuickTask): number {
-  const leftDue = parseDeadline(left.due_date)
-  const rightDue = parseDeadline(right.due_date)
-  if (leftDue && rightDue && leftDue.getTime() !== rightDue.getTime()) {
-    return leftDue.getTime() - rightDue.getTime()
-  }
-  if (leftDue && !rightDue) return -1
-  if (!leftDue && rightDue) return 1
-  const leftStart = parseDeadline(left.start_date)
-  const rightStart = parseDeadline(right.start_date)
-  if (leftStart && rightStart && leftStart.getTime() !== rightStart.getTime()) {
-    return leftStart.getTime() - rightStart.getTime()
-  }
-  if (leftStart && !rightStart) return -1
-  if (!leftStart && rightStart) return 1
-  return left.position - right.position
-}
+import { groupQuickTasks, type QuickTaskGroup } from "./quickTaskGroups"
+import { QuickTaskSync } from "./QuickTaskSync"
+import { useLocalDay } from "../../lib/useLocalDay"
 
 export function QuickTasks(props: {
   onOpenPaper?: (id: string) => void
@@ -110,27 +58,8 @@ export function QuickTasks(props: {
     direction: "complete" | "reopen"
     hadFocus: boolean
   } | null>(null)
-  const [remindersBusy, setRemindersBusy] = useState(false)
-  const [remindersPreview, setRemindersPreview] = useState<{
-    direction: RemindersSyncDirection
-    result: RemindersSyncResult
-  } | null>(null)
   const gantt = useGanttWindow()
-  const didaStatus = useQuery({
-    queryKey: ["dida-sync-status"],
-    queryFn: getDidaSyncStatus,
-    staleTime: 60_000,
-  })
-  const remindersStatus = useQuery({
-    queryKey: ["reminders-sync-status"],
-    queryFn: getRemindersSyncStatus,
-    staleTime: 60_000,
-  })
-
-  const tasksQuery = useQuery({
-    queryKey: QUICK_TASK_QUERY_KEY,
-    queryFn: ({ signal }: { signal: AbortSignal }) => listQuickTasks(signal),
-  })
+  const tasksQuery = useQuickTasks()
   const [showArchived, setShowArchived] = useState(false)
   const archiveQuery = useQuery({
     queryKey: [...QUICK_TASK_QUERY_KEY, "archived"],
@@ -172,118 +101,6 @@ export function QuickTasks(props: {
     onSuccess: invalidate,
     onError: () => toast(t("taskDeleteFailed")),
   })
-  const didaMutation = useMutation({
-    mutationFn: (direction: "push" | "pull") =>
-      direction === "push" ? pushTasksToDida() : pullTasksFromDida(),
-    onSuccess: (result, direction) => {
-      invalidate()
-      const count =
-        direction === "push"
-          ? result.created_in_dida + result.updated_in_dida
-          : result.created_in_reflow + result.updated_in_reflow
-      toast(
-        t(direction === "push" ? "taskDidaPushDone" : "taskDidaPullDone").replace(
-          "{count}",
-          String(count),
-        ),
-      )
-    },
-    onError: (error) => {
-      if (error instanceof APIError && error.code === "dida_sync_busy") toast(t("taskDidaBusy"))
-      else if (error instanceof APIError && error.status === 503) toast(t("taskDidaUnavailable"))
-      else toast(t("taskDidaFailed"))
-    },
-  })
-
-  const remindersError = (error: unknown) => {
-    if (error instanceof APIError) {
-      if (error.code === "reminders_permission_denied") toast(t("taskRemindersPermission"))
-      else if (error.code === "reminders_sync_busy") toast(t("taskRemindersBusy"))
-      else if (error.code === "reminders_unavailable") toast(t("taskRemindersUnavailable"))
-      else toast(t("taskRemindersFailed"))
-      return
-    }
-    toast(t("taskRemindersFailed"))
-  }
-
-  const remindersSummary = (result: RemindersSyncResult) => {
-    const count =
-      result.created_in_reminders +
-      result.created_in_reflow +
-      result.updated_in_reminders +
-      result.updated_in_reflow
-    const conflicts = result.conflicts?.length ?? 0
-    return (
-      t("taskRemindersDone").replace("{count}", String(count)) +
-      (conflicts > 0 ? t("taskRemindersConflictSuffix").replace("{count}", String(conflicts)) : "")
-    )
-  }
-
-  const executeRemindersSync = async (
-    direction: RemindersSyncDirection,
-    dryRun: boolean,
-  ): Promise<void> => {
-    if (remindersBusy) return
-    setRemindersBusy(true)
-    try {
-      let result = await syncTasksWithReminders(direction, dryRun)
-      if (dryRun) {
-        const total =
-          result.created_in_reminders +
-          result.created_in_reflow +
-          result.updated_in_reminders +
-          result.updated_in_reflow
-        if (total > 0) {
-          setRemindersPreview({ direction, result })
-          return
-        }
-        result = await syncTasksWithReminders(direction, false)
-      }
-      invalidate()
-      void queryClient.invalidateQueries({ queryKey: ["reminders-sync-status"] })
-      void remindersStatus.refetch()
-      toast(remindersSummary(result))
-      const dueKept = result.skipped?.length ?? 0
-      if (dueKept > 0) {
-        toast(t("taskRemindersDueKept").replace("{count}", String(dueKept)))
-      }
-    } catch (error) {
-      remindersError(error)
-    } finally {
-      setRemindersBusy(false)
-    }
-  }
-
-  const requestRemindersSync = (direction: RemindersSyncDirection) => {
-    if (remindersBusy) return
-    const status = remindersStatus.data
-    if (!status?.available) {
-      toast(
-        status?.permission_required ? t("taskRemindersPermission") : t("taskRemindersUnavailable"),
-      )
-      return
-    }
-    if (direction === "merge" && !status.last_sync) {
-      void executeRemindersSync(direction, true)
-      return
-    }
-    void executeRemindersSync(direction, false)
-  }
-
-  const remindersVisible = Boolean(
-    remindersStatus.data?.available || remindersStatus.data?.permission_required,
-  )
-  const remindersState = remindersStatus.data?.permission_required
-    ? "warning"
-    : remindersStatus.data?.available
-      ? remindersStatus.data.last_sync
-        ? "ok"
-        : "idle"
-      : "off"
-  const remindersTitle = remindersStatus.data?.available
-    ? `${t("taskRemindersSync")} · ${remindersStatus.data.list_name}`
-    : (remindersStatus.data?.reason ?? t("taskRemindersUnavailable"))
-
   const tasks = useMemo(() => tasksQuery.data?.items ?? [], [tasksQuery.data?.items])
   useLayoutEffect(() => {
     const pending = pendingLayout.current
@@ -333,11 +150,11 @@ export function QuickTasks(props: {
     onFocusConsumed?.()
     return () => window.clearTimeout(timer)
   }, [focus, onFocusConsumed, tasks])
-  const open = tasks.filter((task) => !task.completed)
-  const completed = tasks.filter((task) => task.completed)
-  const overdueCount = open.filter(isOverdue).length
-  const datedCount = tasks.filter((task) => task.start_date || task.due_date).length
-  const now = new Date()
+  const today = useLocalDay()
+  const { groupedOpen, openCount, completed, overdueCount, datedCount } = useMemo(
+    () => groupQuickTasks(tasks, new Date(today)),
+    [tasks, today],
+  )
   const groupLabels: Record<QuickTaskGroup, string> = {
     overdue: t("taskQuickGroupOverdue"),
     today: t("taskQuickGroupToday"),
@@ -345,12 +162,6 @@ export function QuickTasks(props: {
     later: t("taskQuickGroupLater"),
     unscheduled: t("taskQuickGroupUnscheduled"),
   }
-  const groupedOpen = quickTaskGroups
-    .map((key) => ({
-      key,
-      tasks: open.filter((task) => quickTaskGroup(task, now) === key).sort(compareQuickTasks),
-    }))
-    .filter((group) => group.tasks.length > 0)
 
   const add = () => {
     if (!title.trim() || !requireOnline()) return
@@ -422,10 +233,21 @@ export function QuickTasks(props: {
       toast(t("taskUpdateFailed"))
     }
   }
-  const syncDida = (direction: "push" | "pull") => {
-    if (!requireOnline() || !didaStatus.data?.available || didaMutation.isPending) return
-    didaMutation.mutate(direction)
-  }
+  const renderRow = (task: QuickTask) => (
+    <QuickRow
+      onOpenPaper={props.onOpenPaper}
+      key={task.id}
+      task={task}
+      window={gantt}
+      onUpdate={update}
+      onToggle={(task, hadFocus) => {
+        void toggleTask(task, hadFocus)
+      }}
+      toggleBusy={toggleBusy}
+      checkAnimation={checkAnimation?.id === task.id ? checkAnimation.kind : undefined}
+      onDelete={() => setConfirm(task.id)}
+    />
+  )
 
   let body
   if (tasksQuery.isError) {
@@ -485,25 +307,7 @@ export function QuickTasks(props: {
                 <span>{groupLabels[group.key]}</span>
                 <b>{group.tasks.length}</b>
               </h3>
-              <ul className="wb-tm-quick-list">
-                {group.tasks.map((task) => (
-                  <QuickRow
-                    onOpenPaper={props.onOpenPaper}
-                    key={task.id}
-                    task={task}
-                    window={gantt}
-                    onUpdate={update}
-                    onToggle={(task, hadFocus) => {
-                      void toggleTask(task, hadFocus)
-                    }}
-                    toggleBusy={toggleBusy}
-                    checkAnimation={
-                      checkAnimation?.id === task.id ? checkAnimation.kind : undefined
-                    }
-                    onDelete={() => setConfirm(task.id)}
-                  />
-                ))}
-              </ul>
+              <ul className="wb-tm-quick-list">{group.tasks.map(renderRow)}</ul>
             </section>
           ))}
           {completed.length > 0 && (
@@ -518,27 +322,7 @@ export function QuickTasks(props: {
                 {t("taskQuickCompleted")}
                 <b>{completed.length}</b>
               </button>
-              {showCompleted && (
-                <ul className="wb-tm-quick-list">
-                  {completed.map((task) => (
-                    <QuickRow
-                      onOpenPaper={props.onOpenPaper}
-                      key={task.id}
-                      task={task}
-                      window={gantt}
-                      onUpdate={update}
-                      onToggle={(task, hadFocus) => {
-                        void toggleTask(task, hadFocus)
-                      }}
-                      toggleBusy={toggleBusy}
-                      checkAnimation={
-                        checkAnimation?.id === task.id ? checkAnimation.kind : undefined
-                      }
-                      onDelete={() => setConfirm(task.id)}
-                    />
-                  ))}
-                </ul>
-              )}
+              {showCompleted && <ul className="wb-tm-quick-list">{completed.map(renderRow)}</ul>}
             </div>
           )}
         </div>
@@ -553,7 +337,9 @@ export function QuickTasks(props: {
           <button className="wb-btn" onClick={() => props.onOpenPaper?.(finishedPaper)}>
             {t("reviewNextAction")}
           </button>
-          <button className="wb-btn" onClick={() => setFinishedPaper(null)}>{t("close")}</button>
+          <button className="wb-btn" onClick={() => setFinishedPaper(null)}>
+            {t("close")}
+          </button>
         </div>
       )}
       <div className="wb-tm-quick-head">
@@ -563,7 +349,7 @@ export function QuickTasks(props: {
         </div>
         <div className="wb-tm-quick-meta">
           <span>
-            {open.length} {t("taskQuickOpenUnit")}
+            {openCount} {t("taskQuickOpenUnit")}
           </span>
           {overdueCount > 0 && (
             <span className="wb-tm-overdue-text">
@@ -571,123 +357,7 @@ export function QuickTasks(props: {
               {overdueCount} {t("taskTimelineStatOverdue")}
             </span>
           )}
-          <div className="wb-tm-dida-actions">
-            <button
-              type="button"
-              className="wb-btn"
-              disabled={!online || !didaStatus.data?.available || didaMutation.isPending}
-              title={
-                didaStatus.data?.available
-                  ? `${t("taskDidaPush")} · ${didaStatus.data.project}`
-                  : t("taskDidaUnavailable")
-              }
-              onClick={() => syncDida("push")}
-            >
-              <CloudArrowUp size={14} weight="bold" aria-hidden="true" />
-              {t("taskDidaPush")}
-            </button>
-            <button
-              type="button"
-              className="wb-btn"
-              disabled={!online || !didaStatus.data?.available || didaMutation.isPending}
-              title={
-                didaStatus.data?.available
-                  ? `${t("taskDidaPull")} · ${didaStatus.data.project}`
-                  : t("taskDidaUnavailable")
-              }
-              onClick={() => syncDida("pull")}
-            >
-              <CloudArrowDown size={14} weight="bold" aria-hidden="true" />
-              {t("taskDidaPull")}
-            </button>
-          </div>
-          {remindersVisible && (
-            <div className="wb-tm-reminders" data-state={remindersState}>
-              <button
-                type="button"
-                className="wb-btn wb-tm-reminders-main"
-                disabled={remindersBusy || !remindersStatus.data?.available}
-                title={remindersTitle}
-                onClick={() => requestRemindersSync("merge")}
-              >
-                <span
-                  className="wb-tm-reminders-dot"
-                  data-state={remindersState}
-                  aria-hidden="true"
-                />
-                <BellSimple size={14} aria-hidden="true" />
-                {t("taskRemindersSync")}
-              </button>
-              <DropdownMenu.Root>
-                <DropdownMenu.Trigger asChild>
-                  <button
-                    type="button"
-                    className="wb-btn wb-tm-reminders-more"
-                    aria-label={t("taskRemindersMore")}
-                    title={t("taskRemindersMore")}
-                    disabled={remindersBusy}
-                  >
-                    <CaretDown size={12} weight="bold" aria-hidden="true" />
-                  </button>
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Portal>
-                  <DropdownMenu.Content className="wb-tm-reminders-menu" align="end" sideOffset={6}>
-                    {remindersStatus.data?.available ? (
-                      <>
-                        <DropdownMenu.Item
-                          className="wb-tm-reminders-item"
-                          onSelect={() => requestRemindersSync("merge")}
-                        >
-                          <ArrowsClockwise size={14} aria-hidden="true" />
-                          {t("taskRemindersSyncNow")}
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Item
-                          className="wb-tm-reminders-item"
-                          onSelect={() => requestRemindersSync("push")}
-                        >
-                          <CloudArrowUp size={14} aria-hidden="true" />
-                          {t("taskRemindersPush")}
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Item
-                          className="wb-tm-reminders-item"
-                          onSelect={() => requestRemindersSync("pull")}
-                        >
-                          <CloudArrowDown size={14} aria-hidden="true" />
-                          {t("taskRemindersPull")}
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Separator className="wb-tm-reminders-separator" />
-                        <DropdownMenu.Item
-                          className="wb-tm-reminders-item wb-tm-reminders-status"
-                          disabled
-                        >
-                          {t("taskRemindersLastSync")}:{" "}
-                          {remindersStatus.data.last_sync
-                            ? new Date(remindersStatus.data.last_sync).toLocaleString()
-                            : t("taskRemindersNeverSynced")}
-                        </DropdownMenu.Item>
-                      </>
-                    ) : (
-                      <DropdownMenu.Item
-                        className="wb-tm-reminders-item wb-tm-reminders-status"
-                        disabled
-                      >
-                        {remindersTitle}
-                      </DropdownMenu.Item>
-                    )}
-                    {remindersStatus.data?.permission_required && (
-                      <DropdownMenu.Item
-                        className="wb-tm-reminders-item"
-                        onSelect={() => void openAutomationSettings()}
-                      >
-                        <GearSix size={14} aria-hidden="true" />
-                        {t("taskRemindersOpenSettings")}
-                      </DropdownMenu.Item>
-                    )}
-                  </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Root>
-            </div>
-          )}
+          <QuickTaskSync online={online} invalidate={invalidate} />
           {props.onOpenTimeline && (
             <button type="button" className="wb-btn" onClick={props.onOpenTimeline}>
               <CalendarBlank size={14} aria-hidden="true" />
@@ -749,69 +419,52 @@ export function QuickTasks(props: {
           type="button"
           className="wb-tm-quick-done-toggle"
           aria-expanded={showArchived}
-          onClick={() => setShowArchived(current => !current)}
+          onClick={() => setShowArchived((current) => !current)}
         >
           <Archive size={14} aria-hidden="true" />
           {t("taskQuickArchived")}
         </button>
-        {showArchived && (archiveQuery.isError ? (
-          <div role="alert">
-            {t("taskLoadFailed")}
-            <button type="button" className="wb-btn" onClick={() => void archiveQuery.refetch()}>
-              {t("retry")}
-            </button>
-          </div>
-        ) : archiveQuery.isPending ? (
-          <span role="status">{t("loading")}</span>
-        ) : archiveQuery.data.items.length === 0 ? (
-          <span className="field-hint">{t("taskArchiveEmpty")}</span>
-        ) : (
-          <ul className="wb-tm-quick-list">
-            {archiveQuery.data.items.map(task => (
-              <li key={task.id} className="wb-tm-archive-row">
-                <span>{task.title} · <time dateTime={task.completed_at}>{new Date(task.completed_at).toLocaleDateString()}</time></span>
-                <button
-                  className="wb-btn"
-                  type="button"
-                  aria-label={`${t("taskRestoreCompleted")} · ${task.title}`}
-                  disabled={!online || updateMutation.isPending}
-                  onClick={() => updateMutation.mutate(
-                    { id: task.id, patch: { archived: false } },
-                    { onSuccess: () => setShowCompleted(true) },
-                  )}
-                >
-                  {t("taskRestoreCompleted")}
-                </button>
-              </li>
-            ))}
-          </ul>
-        ))}
+        {showArchived &&
+          (archiveQuery.isError ? (
+            <div role="alert">
+              {t("taskLoadFailed")}
+              <button type="button" className="wb-btn" onClick={() => void archiveQuery.refetch()}>
+                {t("retry")}
+              </button>
+            </div>
+          ) : archiveQuery.isPending ? (
+            <span role="status">{t("loading")}</span>
+          ) : archiveQuery.data.items.length === 0 ? (
+            <span className="field-hint">{t("taskArchiveEmpty")}</span>
+          ) : (
+            <ul className="wb-tm-quick-list">
+              {archiveQuery.data.items.map((task) => (
+                <li key={task.id} className="wb-tm-archive-row">
+                  <span>
+                    {task.title} ·{" "}
+                    <time dateTime={task.completed_at}>
+                      {new Date(task.completed_at).toLocaleDateString()}
+                    </time>
+                  </span>
+                  <button
+                    className="wb-btn"
+                    type="button"
+                    aria-label={`${t("taskRestoreCompleted")} · ${task.title}`}
+                    disabled={!online || updateMutation.isPending}
+                    onClick={() =>
+                      updateMutation.mutate(
+                        { id: task.id, patch: { archived: false } },
+                        { onSuccess: () => setShowCompleted(true) },
+                      )
+                    }
+                  >
+                    {t("taskRestoreCompleted")}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ))}
       </section>
-      <ConfirmDialog
-        open={remindersPreview !== null}
-        message={
-          remindersPreview
-            ? t("taskRemindersPreview")
-                .replace(
-                  "{push}",
-                  String(
-                    remindersPreview.result.created_in_reminders +
-                      remindersPreview.result.updated_in_reminders,
-                  ),
-                )
-                .replace("{pull}", String(remindersPreview.result.created_in_reflow))
-                .replace("{update}", String(remindersPreview.result.updated_in_reflow))
-            : ""
-        }
-        onOpenChange={(openState) => {
-          if (!openState) setRemindersPreview(null)
-        }}
-        onConfirm={() => {
-          const direction = remindersPreview?.direction ?? "merge"
-          setRemindersPreview(null)
-          void executeRemindersSync(direction, false)
-        }}
-      />
       <ConfirmDialog
         open={confirm !== null}
         message={t("taskQuickDeleteConfirm")}
@@ -908,7 +561,6 @@ function QuickRow(props: {
   const { t } = useTranslation()
   const { task, window, onUpdate, onToggle, toggleBusy, checkAnimation, onDelete } = props
   const urgency = task.completed ? null : taskUrgency(task.due_date)
-  const bar = ganttBar(task.start_date, task.due_date, window.windowStart, window.dayCount)
   return (
     <li
       className={`wb-tm-quick-row ${task.completed ? "wb-tm-quick-row--done" : ""}`}
@@ -937,7 +589,11 @@ function QuickRow(props: {
           onCommit={(value) => onUpdate(task.id, { title: value })}
         />
         {task.paper_id && props.onOpenPaper && (
-          <button className="rf-link" type="button" onClick={() => props.onOpenPaper?.(task.paper_id!)}>
+          <button
+            className="rf-link"
+            type="button"
+            onClick={() => props.onOpenPaper?.(task.paper_id!)}
+          >
             {t("sourceManuscript")} ↗
           </button>
         )}
@@ -965,20 +621,7 @@ function QuickRow(props: {
         multiline
         onCommit={(value) => onUpdate(task.id, { notes: value })}
       />
-      <div className="wb-gantt-track" style={{ "--gantt-days": window.dayCount } as CSSProperties}>
-        {bar ? (
-          <span
-            className={`wb-gantt-bar wb-gantt-bar--${
-              task.completed ? "closed" : (urgency ?? "future")
-            }`}
-            style={{ left: `${bar.left}%`, width: `${bar.width}%` }}
-            role="img"
-            aria-label={`${task.start_date || "—"} – ${task.due_date || "—"}`}
-          />
-        ) : !task.start_date && !task.due_date ? (
-          <span className="wb-gantt-empty">{t("taskTimelineUnscheduled")}</span>
-        ) : null}
-      </div>
+      <GanttTrack dates={task} window={window} state={task.completed ? "closed" : urgency} />
       <button
         type="button"
         className="wb-icon-btn wb-icon-btn--danger"

@@ -10,16 +10,18 @@ import { clampCanvasPhotoVeil, defaultCanvasPhotoVeil } from "../lib/canvas"
 export type ShortcutAction =
   "palette" | "search" | "next" | "previous" | "toggleStar" | "toggleRead"
 export type ThemeMode = "system" | "light" | "dark"
-export type AccentTheme =
-  "academic-blue" | "graphite" | "forest" | "wine" | "indigo" | "warm-paper"
+export type AccentTheme = "academic-blue" | "graphite" | "forest" | "wine" | "indigo" | "warm-paper"
 export type CanvasTheme = "aurora" | "meadow" | "orchid" | "slate"
 export type SSEState = "live" | "reconnecting"
 export type AppView = "reader" | "workbench"
 // 个人工作台分为任务管理、截止日期日历与科研工作台三个一级模块。默认科研——
 // 第一次进来的人肌肉记忆不变；用过其他模块之后，下次回来停在他自己选的那一块。
-export type WorkbenchModule = "tasks" | "calendar" | "research"
-export type WorkbenchTab = "dashboard" | "research" | "submitted" | "published"
-export type TaskView = "quick" | "long" | "timeline" | "mindmap"
+const workbenchModules = ["tasks", "calendar", "research"] as const
+const workbenchTabs = ["dashboard", "research", "submitted", "published"] as const
+const taskViews = ["quick", "long", "timeline", "mindmap"] as const
+export type WorkbenchModule = (typeof workbenchModules)[number]
+export type WorkbenchTab = (typeof workbenchTabs)[number]
+export type TaskView = (typeof taskViews)[number]
 export type SidebarDensity = "compact" | "comfortable"
 export interface TaskFocus {
   kind: "quick" | "assignment"
@@ -56,7 +58,7 @@ export const defaultReaderAppearance: ReaderAppearance = {
   lineHeight: 1.8,
 }
 
-export const defaultPaneLayout: PaneLayout = { sidebarWidth: 232, timelineWidth: 376 }
+export const defaultPaneLayout: PaneLayout = { sidebarWidth: 260, timelineWidth: 390 }
 
 export interface WorkbenchColumnWidths {
   [table: string]: { [column: string]: number }
@@ -299,22 +301,22 @@ export const useReaderStore = create<ReaderStore>()(
     {
       name: "reflow-reader-preferences",
       version: 2,
-      // 旧版本默认紧凑，升级后第一次打开订阅列表时把它放宽一次；之后用户
-      // 自己选的档位照常保留。日历从科研子标签升为一级模块后，旧的 calendar
-      // 子标签回到科研总览，避免落在一条已经不存在的标签上。
+      // Version 0 used compact spacing by default. Keep subsequent choices.
       migrate: (persisted, version) => {
-        const state = persisted as PersistedReaderState
-        let next = state
-        if (version < 1) next = { ...next, sidebarDensity: "comfortable" as const }
-        if (version < 2) {
-          next = {
-            ...next,
-            workbenchTab: String(next.workbenchTab) === "calendar" ? "dashboard" : next.workbenchTab,
-            expandedWorkbenchModules: {
-              ...next.expandedWorkbenchModules,
-              calendar: next.expandedWorkbenchModules?.calendar ?? false,
-            },
-          }
+        const saved = persisted as PersistedReaderState
+        return version < 1 ? { ...saved, sidebarDensity: "comfortable" as const } : saved
+      },
+      // A reader-only install may have no workbench settings. Also handle
+      // the retired calendar tab and partial or newer preferences on rehydrate.
+      merge: (persisted, current) => {
+        const saved = persisted as Partial<PersistedReaderState> | undefined
+        const next = { ...current, ...saved }
+        if (!workbenchModules.includes(next.workbenchModule)) next.workbenchModule = "research"
+        if (!workbenchTabs.includes(next.workbenchTab)) next.workbenchTab = "dashboard"
+        if (!taskViews.includes(next.taskView)) next.taskView = "quick"
+        next.expandedWorkbenchModules = {
+          ...current.expandedWorkbenchModules,
+          ...saved?.expandedWorkbenchModules,
         }
         return next
       },

@@ -1,0 +1,546 @@
+/* ── 玻璃控件落最后：凸面（按钮/下拉/图标泡）+ 凹面（输入/搜索/阶段格）──
+   必须写在文件末尾：这些控件的历史样式散落在 7000 / 8100 / 8400 / 9200
+   四处，同特异度靠文件顺序取胜，早写的每一份都会被后面顶掉。
+   每一档状态都要重述 background-color：早先的 :hover 规则把 --fill-hover
+   当成 background-color 用（9% 半透明灰），它顶掉静置底色后，
+   悬停反而比静置更亮——反馈方向就反了。灰蒙改走 background-image，
+   底色留在 background-color 上，与侧栏行、分段器选中档同一做法。 */
+
+/* 凹面（输入面）：只有"打字进去"的地方是井——文本框、搜索框、邮箱框。
+   面是白的（--field-glass），深度走上缘内投影 + 鬓发边，不涂灰：白工具栏上的
+   #edeeF0 灰面被用户两次否掉（"使用白色的，而不是灰色"）。
+   悬停只压深边框，绝不用 background-image 叠灰蒙——.wb-search 的放大镜正是画在
+   background-image 上的，一层渐变会把它擦掉。
+   .select-input 不在这一档：它不接收输入，点开的是菜单，属于按键，走下面的凸面。
+   .wb-stage-cell 也不在这一档：它是按键而不是字段（见文件末尾"阶段格"那一档）。 */
+.text-input,
+.wb-search,
+.wb-email-input {
+  background-color: var(--field-glass);
+  border-color: var(--field-glass-edge);
+  box-shadow: var(--field-glass-inset);
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
+}
+.text-input:hover,
+.wb-search:hover,
+.wb-email-input:hover {
+  background-color: var(--field-glass);
+  border-color: var(--field-glass-hover-edge);
+}
+
+/* 凸面：静置。选中档用 :not() 排除，让它自己的底色与描边留在前面那几条里。
+   .wb-stage-cell 在这一组里拿白面，但边与影由下面那一档单独减淡（见"阶段格"注释）。 */
+.app-view-switch__item:not(.app-view-switch__item--active),
+.button--secondary,
+.select-input,
+.wb-btn:not(.wb-btn--primary):not(.wb-flow-btn),
+.wb-menu-btn,
+.wb-stage-cell,
+.library-toolbar .icon-button {
+  background-color: var(--control-glass);
+  border-color: var(--control-glass-edge);
+  box-shadow: var(--control-glass-shadow);
+}
+/* 图标控件一上玻璃，圆角就从"看不见"变成形状语言的一部分：
+   纯图标的动作用圆（与 .wb-icon-btn、✕ 同一规则），带文字的才用 10px 方角。
+   视图卡原来是 --radius-control(6px)，而同一块玻璃面里 .button / .select-input /
+   .wb-btn 全是 10px——边框隐形时看不出，现在底色可见就是两种形状。 */
+.library-toolbar .icon-button {
+  border-radius: var(--radius-full);
+}
+.app-view-switch__item {
+  border-radius: var(--radius-lg);
+}
+.app-view-switch__item:not(.app-view-switch__item--active):hover,
+.button--secondary:hover,
+.select-input:hover,
+.wb-btn:not(.wb-btn--primary):not(.wb-flow-btn):hover,
+.wb-menu-btn:hover,
+.wb-stage-cell:hover,
+.library-toolbar .icon-button:hover {
+  background-color: var(--control-glass);
+  background-image: linear-gradient(var(--fill-hover), var(--fill-hover));
+}
+.app-view-switch__item:not(.app-view-switch__item--active):active:not(:disabled),
+.button--secondary:active:not(:disabled),
+.select-input:active:not(:disabled),
+.wb-btn:not(.wb-btn--primary):not(.wb-flow-btn):active:not(:disabled),
+.wb-menu-btn:active:not(:disabled),
+.library-toolbar .icon-button:active:not(:disabled) {
+  background-color: var(--control-glass);
+  background-image: linear-gradient(var(--fill-pressed), var(--fill-pressed));
+}
+/* 按压档（P2 实测：整站只有"悬停"和"静置"两态，:active 与 :hover 的像素完全相同）。
+   反馈用 --press-inset 那一寸内投影——控件被按进它坐着的纸里，而不是变灰、更不是缩放。
+   三个决定都是照别的档定的：
+   1) 整条替换 box-shadow，不与静置那叠 lifted 阴影相加。相加会得到"上浮 + 下沉"两层，
+      读起来是一枚发虚的控件；按下去必须是"高程消失"，所以接触影与环境影都撤掉。
+   2) 选择器带 :not(:focus-visible)。焦点环在本层是 box-shadow 栈（10757、10788 那种
+      两层写法），键盘按下若不带这一句，焦点环会被按影整条擦掉——Tab 到按钮上按空格
+      就会看见描边闪没。
+   3) 密排的那些（分段器、视图卡、筛选泡）同时收回 transform：617 那条全局
+      button:active 的 scale(0.985) 在单颗按钮上是应有的物理反馈，在一排 26-32px 紧挨的
+      药丸里就是相邻两颗一起晃——那正是用户明确否掉的"按压抖动"（同 10741 阶段格那一条）。
+      .button / .wb-btn / .icon-button / .ai-stop-control 是稀疏的单颗，保留原有缩放。
+   另外必须在这里重述 transition：617 用的是 transition 简写，:active 期间它把整组长相
+   重置成"只有 transform 会过渡"，不写这一句 box-shadow 就是一步到位的硬切。 */
+.button:active:not(:disabled):not(:focus-visible),
+.wb-btn:active:not(:disabled):not(:focus-visible),
+.icon-button:active:not(:disabled):not(:focus-visible),
+.ai-stop-control:active:not(:disabled):not(:focus-visible),
+.workspace-segment__item:active:not(:disabled):not(:focus-visible),
+.app-view-switch__item:active:not(:disabled):not(:focus-visible),
+.filter-chip:active:not(:disabled):not(:focus-visible) {
+  box-shadow: var(--press-inset);
+  transition:
+    box-shadow var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+.workspace-segment__item:active:not(:disabled),
+.app-view-switch__item:active:not(:disabled),
+.filter-chip:active:not(:disabled) {
+  transform: none;
+}
+/* 下拉箭头自绘（P2：原生箭头由操作系统画，浅档是一枚灰三角、深档翻黑，
+   而且 appearance:auto 会顺手把整颗控件画成系统控件的样子，上面那层凸面材质等于白铺）。
+   箭头画在 background-image 的第一层——画在上一层才不会被悬停那层灰蒙盖住变虚。
+   几何一格没动：.select-input 是 width:100% + 全局 border-box，
+   加 padding-inline-end 只把文字端点从右缘 10px 推到 26px（箭头 12px + 4px 让位），
+   外框、34px/40px 两档高度、圆角都不变。appearance 一句必须留在这里而不是前面 2260 那组：
+   那组后面还有 5162 用 background 简写重铺字段底色，简写会把 background-image 一起擦成 none。 */
+.select-input {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-inline-end: calc(var(--space-5) + var(--space-8));
+  background-image: var(--select-chevron);
+  background-position: right var(--space-5) center, center;
+  background-size: 12px 12px, 100% 100%;
+  background-repeat: no-repeat;
+}
+/* 悬停/按压那两层都要重述：上面 10714/10724 那两组共用一个 background-image 只写灰蒙，
+   单独生效会把箭头整条擦掉（background-image 是整条替换，不是叠加）。
+   特异度与那两组相同，靠文件顺序在后面取胜。 */
+.select-input:hover {
+  background-image:
+    var(--select-chevron),
+    linear-gradient(var(--fill-hover), var(--fill-hover));
+}
+.select-input:active:not(:disabled) {
+  background-image:
+    var(--select-chevron),
+    linear-gradient(var(--fill-pressed), var(--fill-pressed));
+}
+/* 阶段格：白面和纯白行同色，"贴上去"的观感全部来自描边那 18% 近黑（--control-glass-edge
+   在浅档就是它）。把描边退到分段器轨道同一档的 ~7% 鬓发线、环境影收回接触影
+   （密排表格里本来就该用 --quiet），这枚 148×38 的白玻璃就软进行里而不是压在行上。
+   凹陷那一档（--segment-track 灰井）试过：白行上的灰面被读成"禁用"，用户明确要白面。 */
+.wb-stage-cell {
+  border-color: var(--segment-track-edge);
+  box-shadow: var(--control-glass-shadow-quiet);
+}
+/* 按下去不能缩放——一整格抖动会带着相邻列一起晃，这是用户明确否掉的"按压抖动"；
+   反馈走上面那一组凸面共用的灰蒙，这里只把 transform 收回。 */
+.wb-stage-cell:active:not(:disabled) {
+  transform: none;
+}
+/* 展开态是"开着"而不是"被按着"：静置面仍然纯白，只把鬓发线和接触影一起转成主色——
+   这一格现在是表格里唯一有主色描边的控件，读得出它接着下面的面板。悬停灰蒙仍与
+   其他凸面共用（那是指针期反馈，不是状态底色）。 */
+.wb-stage-cell--open,
+.wb-stage-cell--open:hover {
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  box-shadow:
+    var(--control-glass-inset),
+    0 1px 2px color-mix(in srgb, var(--accent) 16%, transparent),
+    0 2px 8px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.wb-stage-cell:focus-visible {
+  outline: none;
+  box-shadow:
+    var(--focus-ring),
+    var(--control-glass-shadow-quiet);
+}
+/* 视图卡选中档保留主色淡底，只补一层凸面阴影，让它比静置的兄弟高一级。 */
+.app-view-switch__item--active {
+  box-shadow: var(--control-glass-shadow);
+}
+/* 表内按钮、筛选泡和状态/优先级药丸都在密排里：换接触影，不拖环境影。
+   药丸的色相底色由前面 (0,2,0)/(0,3,0) 那几条自己管理，这里只补材质。 */
+.wb-table .wb-btn:not(.wb-btn--primary):not(.wb-flow-btn),
+.wb-filter-menu .wb-menu-btn,
+.wb-menu--sm .wb-menu-btn {
+  box-shadow: var(--control-glass-shadow-quiet);
+}
+.wb-status-pill .wb-menu-btn,
+.wb-priority-pill .wb-menu-btn {
+  box-shadow: var(--control-glass-shadow-quiet);
+}
+/* 药丸的反馈留在自己的色相里加深（见 9232 那段：状态色是信息，不能糊成灰），
+   所以上面通用 :hover/:active 叠的灰蒙必须在药丸上清掉。 */
+.wb-status-pill .wb-menu-btn:hover,
+.wb-priority-pill .wb-menu-btn:hover,
+.wb-status-pill .wb-menu-btn:active:not(:disabled),
+.wb-priority-pill .wb-menu-btn:active:not(:disabled) {
+  background-image: none;
+}
+/* 药丸自带 inset 描边与焦点环是同一条 box-shadow，焦点态两层一起写，
+   否则 Tab 到状态列时接光或焦点环必有一个被整条替换掉。 */
+.wb-status-pill .wb-menu-btn:focus-visible,
+.wb-priority-pill .wb-menu-btn:focus-visible {
+  box-shadow:
+    var(--focus-ring),
+    var(--control-glass-shadow-quiet);
+}
+
+/* ── 有色画布上屏（材质层，不动版式）────────────────────────────────────
+   前面所有段都在"白纸"这个前提下排材质。这一层把它换成参考图那一套：整个窗口
+   是同一束斜向渐变（顶端冷蓝、底端暖桃），栏目与卡片是落在画布上的磨砂白，
+   于是白不再是"默认背景"而是"凸起"的度量——壳层 55% 白 < 卡片 70% 白 < 控件 78%
+   白 < 选中胶囊纯白，透过去的画布越多就越低。之前被否掉两次中性灰井，根因就是
+   白画布上只有涂灰这一种表达凹陷的办法；画布有色之后不需要它了。
+
+   必须连层一起改：body(395) / .app-shell(464,2537) / .bootstrap-state(477) 都画
+   不透明的 --canvas，而 .sidebar(6833) / .reader(3492) / .reader-scroll(3536) /
+   .timeline(2846) / .workspace-header(5234) 又各自用实心 #fff 盖满自己那一栏，
+   只把渐变放到 body 上等于什么都没发生（实测过：这些元素就是全窗口仅有的实心面）。
+   滚动子容器保持透明，磨砂只挂在容器上——每行/每滚动面都挂 backdrop-filter，
+   长列表滚动会直接掉帧。 */
+body,
+.app-shell,
+.bootstrap-state {
+  background-color: var(--canvas);
+  background-image: var(--canvas-glow), var(--canvas-wash);
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+}
+/* 用户自己上传的背景图：同一组面，把"光斑 + 渐变"两束换成"蒙纱 + 照片"两层。
+   照片 cover 铺满整窗，蒙纱盖在它上面（浓度就是偏好拉轴写下的值，地板已降到拉轴
+   下限，见 :root 那段实测）。
+   三条都是 (0,2,x) 特异度，稳压上面那条 (0,1,x)；--canvas-photo-src 挂在 <html>
+   内联样式上并向下继承，所以这里不需要重复写 url()。
+   background-size / position 按层成对写：纱那层用 auto 平铺整个视口即可，
+   照片那层才需要 cover + center。attachment 沿用上面的 fixed，窗口里各栏取到的
+   是同一张图的同一块，滚动时画布不动——这正是"壁纸"而不是"纹理"的意思。 */
+:root[data-canvas-photo="on"] body,
+:root[data-canvas-photo="on"] .app-shell,
+:root[data-canvas-photo="on"] .bootstrap-state {
+  background-image:
+    linear-gradient(var(--canvas-photo-veil-color), var(--canvas-photo-veil-color)),
+    var(--canvas-photo-src, none);
+  background-size:
+    auto,
+    cover;
+  background-position:
+    center,
+    center;
+}
+/* 夜档挂照片时，壳层/卡片/输入面/控件这四层必须从"画布 + 加性白"换成"近不透明的深色面"。
+   原因是量出来的，不是审美选择：深档每一级高程都是往画布上叠白（壳 6% / 输入 7% /
+   卡片 7.5% / 控件 9%），所以画布一亮，每一面跟着一起亮，而且叠的白还把它往中间灰推——
+   实测一张过曝照片压 88% 黑纱时画布落在 rgb(43)，那已经是夜色渐变最亮一段 #101216
+   亮度（0.0045）的五倍多，于是壳层三级墨 4.25、卡片 4.05、控件 3.85，全部掉出 AA。
+   换成按自身颜色定的深色面之后，同一处 5.06 / 5.55 / 5.8，透出来的那 6%~14% 画布
+   只当氛围，不再决定文字底。浅档不需要这一组：白纱和白马桶是同方向的，地板 87% 时
+   裸画布 4.54、壳层 5.37、控件 5.74，本来就都在 AA 上。
+   控件面用两个现成令牌混出来（--segment-pill 与 --surface-muted 之间四六开），
+   不再新增色值；轨道和选中胶囊不动，它们是加性白 + 内阴影表达的凹陷，垫底换成深色面
+   之后增量一样成立。 */
+:root[data-canvas-photo="on"][data-theme="dark"] {
+  --sheet-glass: color-mix(in srgb, var(--surface) 90%, transparent);
+  --card-glass: color-mix(in srgb, var(--surface-muted) 94%, transparent);
+  --field-glass: color-mix(in srgb, var(--surface-muted) 86%, transparent);
+  --control-glass: color-mix(in srgb, var(--segment-pill) 40%, var(--surface-muted));
+}
+/* 三栏换成磨砂白壳层。backdrop-filter 重新挂上：5205 那组规则为了"侧栏不需要透光"
+   把它们整组关掉过，现在画布本身有了内容，透光才有意义。 */
+.sidebar,
+.workspace-header,
+.reader,
+.timeline,
+.app-shell--reader-open .timeline {
+  background-color: var(--sheet-glass);
+  backdrop-filter: var(--glass-blur-lg);
+  -webkit-backdrop-filter: var(--glass-blur-lg);
+}
+.reader,
+.timeline,
+.app-shell--reader-open .timeline {
+  background-image: none;
+}
+/* 挂照片时阅读区不能再罩磨砂：工作台主区（.wb-shell）本来就是透明的，壁纸连着蒙纱
+   直接透上来；而 .reader / .timeline 还挂着 55% 白壳层 + blur(28px)，同一张壁纸在
+   RSS 视图里就被糊成几乎看不见的一块灰——两个视图的壁纸表现因此不一致。照片模式下
+   把这两栏擦成和工作台同一种"裸画布 + 蒙纱"，正文和工作台表格坐在同一种底上。
+   渐变画布不走这条：平滑渐变糊不糊看不出区别，磨砂壳层在 RSS 里仍是阅读面。 */
+:root[data-canvas-photo="on"] .reader,
+:root[data-canvas-photo="on"] .timeline,
+:root[data-canvas-photo="on"] .app-shell--reader-open .timeline {
+  background-color: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+/* 滚动面本身必须是透明的，否则它把容器那层磨砂重新糊成实心。 */
+.reader-scroll,
+.timeline-scroll,
+.ai-workbench__body {
+  background-color: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+/* ReFlow Insight 这一栏是窗口里最后一块实心白纸：三栏在有色画布那一轮换成了 55% 白壳层
+   + blur(28px)，它还留着 --surface-raised 加一根 --border-strong 的硬左缝，于是紧挨两块
+   磨砂的它读起来像贴上去的一张纸。跟着同一档走，左缝和那根拖拽线换成玻璃自己的上缘高光。
+   真正的滚动面是 .ai-workbench__body，上面那条已经把它擦回透明。
+   标题条只在 dock 模式是 static（见 ai-chat.css），那时才允许自己透明；非 dock 那一档
+   它是 sticky、下面会滚过内容，所以留着实心底。 */
+/* 选择器必须和 4312 那条同档：它是 `.ai-workbench, .ai-workbench.ai-workbench--open`
+   的成对写法，(0,2,0) 那一项会压过单类名。只写 `.ai-workbench` 的话实机上背景与左缝
+   全都留在 --surface-raised / --border-strong。 ≤900 那档的 border-left:0 只改宽度，
+   与这里的 color 不冲突。 */
+.ai-workbench,
+.ai-workbench.ai-workbench--open {
+  background-color: var(--sheet-glass);
+  border-left-color: var(--sheet-edge);
+  backdrop-filter: var(--glass-blur-lg);
+  -webkit-backdrop-filter: var(--glass-blur-lg);
+}
+.ai-workbench__resize::after {
+  background: var(--sheet-edge);
+}
+/* 表头那枚 30×30 身份牌原来是实心白纸 + 9% 近黑描边——整栏换成磨砂之后，它是这一列里
+   最后一块不透底的方块。并进凸面档，和同栏的两枚选择器、下面的问题芯片用同一阶梯
+   （78% 白面 + 白色接光边 + 接触影），描边不再是那条唯一还读得出来的灰线。 */
+.ai-workbench__identity > i {
+  background-color: var(--control-glass);
+  border-color: var(--control-glass-edge);
+  box-shadow: var(--control-glass-shadow-quiet);
+}
+/* 卡片层：比壳层更实一档的白 + 白色接光边 + 冷调双层环境影。
+   边框从"比纸深的灰线"换成"玻璃自己的上缘高光"，深色档那两枚令牌本来就是弱白。
+   这一层不再有 backdrop-filter：审计在 1440×900 下点名的静止卡片
+   （.wb-stat-card / .wb-panel / .wb-card，外加 .wb-daily__signal / .wb-daily__plan 与
+   已经先一步去掉模糊的 .wb-table-wrap）都挂着 --glass-blur-sm = blur(16px) saturate(160%)。
+   backdrop-filter 的成本在每帧重新采样它下面那块区域，而卡片坐在
+   background-attachment: fixed 的画布上，下面根本没有会动的东西可采——
+   付了模糊的钱，采到的是同一张静态渐变。深度本来就由 .712 的白 + 接光边 +
+   坐影（见下面那组 seat shadow）表达，去掉模糊后三者的合成值一个都没变。
+   只有内容真会从面板下面穿过的层留模糊：.sidebar / .timeline / .wb-main 的两条
+   chrome / .ai-workbench / 对话框。移除时核过包含块：这三张卡片的绝对定位后代
+   （.wb-timeline-item--dot 的两枚 ::before/::after、.wb-menu-pop、.wb-stat-goto）
+   都各自有 position: relative 的父级或本身就是流内元素，没有一枚是靠
+   backdrop-filter 建立包含块的——所以下面不需要补 position: relative。 */
+.wb-card,
+.wb-panel,
+.wb-stat-card,
+.wb-detail-grid,
+.wb-table thead th,
+.daily-signal,
+.source-overview,
+.sync-provider-card {
+  background-color: var(--card-glass);
+  border-color: var(--sheet-edge);
+}
+/* 详情抽屉坐在滚动内容之上，半透明会让字压在穿过的行上读不清：用接近实心的白。 */
+.wb-detail-grid {
+  background-color: color-mix(in srgb, var(--surface-raised) 92%, transparent);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+/* 表头不再是独立的一条白带。上面那组把 thead 和卡片一起换成了 --card-glass，
+   这里再把它擦回透明：整张表只有一层玻璃（见下面 .wb-table-wrap），表头只靠
+   一条鬓发线和字色分行。
+   那档 92% 近实心原本是为"表头会盖住滚过去的行"准备的——实测 sticky 的只有
+   .wb-nav 和 .wb-toolbar，thead 不是，没有任何内容从它下面穿过。它剩下的作用
+   只是把表头切成一根不属于表头下方、也不属于工具栏上方的孤条，
+   这正是"工具栏卡 + 白带 + 悬空的行"三层割裂的来源。 */
+.wb-table thead th {
+  background-color: transparent;
+  background-image: none;
+  border-bottom: 0.5px solid var(--border-strong);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+/* 一张表 = 一张玻璃面板。修复前实测三层各自为政：工具栏带 264→1248（左右各借
+   8px）、表头是 92% 近实心的孤条、行完全透明坐在画布上，中间还透出 16px 画布。
+   现在整表吃和月历同一档的 --card-glass，并左右各借 8px 与工具栏带对齐——再用
+   等量内衬把表格本体放回原来的 272→1240，几何一格没动：内衬 8 抵消外扩 8，
+   内容盒仍是 968px，所以 container-type: inline-size 量到的宽度不变，窄档断言
+   不受影响。
+   这里刻意不加 backdrop-filter：backdrop-filter 会为绝对/固定定位的后代建立新的
+   包含块，MenuSelect 的下拉弹层正是表格里的绝对定位后代（见 7679 那段溢出注释），
+   而且画布是 background-attachment: fixed，面板底下根本没有会动的东西可采样。 */
+.wb-table-wrap {
+  margin-inline: calc(var(--space-4) * -1);
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-xl);
+  background-color: var(--card-glass);
+  box-shadow: inset 0 0 0 0.5px var(--sheet-edge);
+}
+/* 侧栏那层白色蒙纱（6535 的 ::before，8% 白）是"白画布时代"用来做微差的，
+   现在它正好把透进来的画布擦掉，撤掉。 */
+.sidebar::before {
+  background: transparent;
+}
+
+/* 没有 backdrop-filter 的引擎（老 WebKitGTK、部分内嵌 webview）：上面那组把面板降到
+   55%/70% 白，没有磨砂可采样时行和字会直接穿过来。6060 那条同名兜底在这层之前，
+   特异度相同会被顶掉，所以补一份在材料层之后——写 background-color 而不是 background
+   简写，否则会顺手擦掉画布那束渐变。
+   回退色沿用 6060 那一条的选择：壳层回 --surface，卡片回实心 --surface-raised。 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .sidebar,
+  .timeline,
+  .app-shell--reader-open .timeline,
+  .reader {
+    background-color: var(--surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .workspace-header {
+    background-color: var(--surface-raised);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .wb-card,
+  .wb-panel,
+  .wb-stat-card,
+  .daily-signal,
+  .source-overview,
+  .sync-provider-card {
+    background-color: var(--surface-raised);
+    border-color: var(--border);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+/* 降低透明偏好：半透明材质换成实心面，层级关系靠颜色本身而不是透光维持。
+   浅档的凸面回退到 --surface-raised（纯白实心），不是 --surface-muted——
+   白画布上的灰块正是这一轮要消掉的"禁用感"。深档仍回实心 --surface-muted，
+   因为深色里 #17181b 比 chrome #0f1012 亮，读得出"浮起"。
+   选择器要分开写并让深档在后：:root[data-theme="dark"] 特异度 (0,2,0)，
+   合并成一条会被自己的浅色档顶掉（与 8690 的高对比覆盖同一写法）。 */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --control-glass: var(--surface-raised);
+    --segment-track: var(--surface-muted);
+  }
+  /* 有色画布本身就是一种透明材质：这一档下整窗回实心纸色，栏/卡片回实心面，
+     否则"降低透明"的用户拿到的仍是一层会晃的渐变。
+     描边也要一起换：这一轮把边从"比纸深的灰线"改成了白色接光（--sheet-edge /
+     --glass-border / --*-edge 都是弱白），接光只在半透明面上才看得见——面一旦回实心，
+     白边压在白面上等于无边，卡片会整片糊在一起。所以这些边退回 --border*。 */
+  :root,
+  :root[data-theme="dark"] {
+    --canvas-wash: none;
+    --canvas-glow: none;
+    --sheet-glass: var(--surface-raised);
+    --card-glass: var(--surface-raised);
+    --glass-blur-lg: none;
+    --glass-blur-sm: none;
+    --sheet-edge: var(--border);
+    --glass-border: var(--border);
+    --field-glass: var(--surface-raised);
+    --field-glass-edge: var(--border);
+    --field-glass-hover-edge: var(--border-strong);
+    --control-glass-edge: var(--border-strong);
+    --segment-track-edge: var(--border);
+  }
+  :root[data-theme="dark"] {
+    --control-glass: var(--surface-muted);
+    --segment-track: var(--surface-muted);
+    --sheet-glass: var(--surface);
+    --card-glass: var(--surface);
+    --field-glass: var(--surface-muted);
+    --sheet-edge: var(--border-strong);
+    --glass-border: var(--border-strong);
+  }
+  /* 上面那两条只能压住 :root (0,1,0) 的默认束；选过画布主题之后，8236 那节的
+     :root[data-canvas="…"] 是 (0,2,0)，同层但写在后面，会反过来顶掉这条回退。
+     所以这里补一条同样 (0,2,0) 的：属性选择器写 [data-canvas] 而不是四个具体值，
+     applyCanvas 永远会写这个属性，一条就够。 */
+  :root[data-canvas],
+  :root[data-canvas][data-theme="dark"] {
+    --canvas-wash: none;
+    --canvas-glow: none;
+    /* 照片这一层不能整条撤——那是用户明确选的东西，这里只把地板抬到 96%：
+       要"降低透明"的人拿到的是几乎全白、只剩一点色味的画布，文字底下不再有内容。 */
+    --canvas-photo-veil-floor: 96%;
+  }
+  /* 照片模式那组深色面是 (0,3,0)，会反过来顶掉上面 (0,2,0) 的实心回退——同一写法再补一条：
+     这一档下面板本来就透光不了（blur 已关），继续留 6%~14% 的画布只会让字底跟着壁纸晃。 */
+  :root[data-canvas-photo="on"][data-theme="dark"] {
+    --sheet-glass: var(--surface);
+    --card-glass: var(--surface);
+    --field-glass: var(--surface-muted);
+    --control-glass: var(--surface-muted);
+  }
+  .sidebar,
+  .workspace-header,
+  .reader,
+  .timeline,
+  .app-shell--reader-open .timeline,
+  .wb-card,
+  .wb-panel,
+  .wb-stat-card {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+/* 高对比：接光换成实描边，控件边界不再依赖透光与阴影。 */
+@media (prefers-contrast: more) {
+  :root,
+  :root[data-theme="dark"] {
+    --control-glass-edge: var(--border-strong);
+    --control-glass-inset: inset 0 0 0 1px var(--border-strong);
+  }
+}
+/* 玻璃面落座影（材质层，不动几何）。白接光边只在半透明面上看得见，而浅色画布顶端
+   接近纯白、深色画布整片近黑，单靠接光边时大面会像"贴"在画布上而不是"放"在上面。
+   补一层极淡的外接触影 + 环境影：浅档是白面落在有色画布上的唯一落座线索，
+   深档加性白面同样靠它和画布分离。值与 --field-glass-inset 带外影是同一个道理，
+   浓度刻意低于控件的 --control-glass-shadow-quiet——面越大影越轻，否则整窗发脏。 */
+.wb-nav,
+.wb-toolbar {
+  box-shadow:
+    var(--wb-chrome-ring),
+    0 1px 2px rgb(20 22 26 / 0.04),
+    0 10px 28px rgb(20 22 26 / 0.05);
+}
+.wb-table-wrap,
+.wb-stat-card,
+.wb-card,
+.wb-panel {
+  box-shadow:
+    inset 0 0 0 0.5px var(--sheet-edge),
+    0 1px 2px rgb(20 22 26 / 0.04),
+    0 10px 28px rgb(20 22 26 / 0.05);
+}
+@media (prefers-reduced-transparency: reduce) {
+  /* 面回实心之后落座影换成普通卡片影：实心面上再压接触影会读成双层边。 */
+  .wb-nav,
+  .wb-toolbar,
+  .wb-table-wrap,
+  .wb-stat-card,
+  .wb-card,
+  .wb-panel {
+    box-shadow: 0 1px 2px rgb(20 22 26 / 0.06);
+  }
+}
+
+.offline-reader {
+  width: 100%;
+  height: 100dvh;
+  overflow: auto;
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, calc((100% - 46rem) / 2)) 3rem;
+  color: var(--text);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.offline-reader header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.offline-reader ul { list-style: none; margin: 1rem 0; padding: 0; }
+.offline-reader li button { width: 100%; border: 0; border-bottom: 1px solid var(--border); padding: 1rem 0; text-align: start; color: inherit; background: transparent; }
+.offline-reader li span { display: block; margin-top: .25rem; color: var(--text-secondary); }

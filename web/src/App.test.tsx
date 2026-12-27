@@ -260,6 +260,18 @@ describe("ReFlow reading experience", () => {
     expect(useReaderStore.getState().mobileReaderOpen).toBe(true)
   })
 
+  it("keeps the article selected when a dismissed popup already consumed Escape", async () => {
+    renderApp()
+    await screen.findByRole("button", { name: "Preferences" })
+    act(() => useReaderStore.getState().selectEntry("entry-1"))
+    const consumed = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+    consumed.preventDefault()
+    fireEvent(document.body, consumed)
+    expect(useReaderStore.getState().selectedEntryID).toBe("entry-1")
+    fireEvent.keyDown(window, { key: "Escape" })
+    expect(useReaderStore.getState().selectedEntryID).toBeNull()
+  })
+
   it("rejects conflicting shortcut assignments before saving", async () => {
     renderApp()
     fireEvent.click(await screen.findByRole("button", { name: "Preferences" }))

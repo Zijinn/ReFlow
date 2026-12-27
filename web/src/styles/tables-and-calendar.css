@@ -1,0 +1,706 @@
+/* ── Interaction polish (design system overhaul) ─────────────────────────
+   Focus ring, motion and elevation language shared by the reader panes and
+   the research workbench so both surfaces read as one product. Selectors
+   verified against the live workbench DOM. */
+
+.wb-panel,
+.wb-stat-card,
+.wb-status-item,
+.wb-progress-track,
+.wb-empty,
+.wb-timeline > * {
+  transition:
+    background-color var(--dur-base) var(--ease),
+    border-color var(--dur-base) var(--ease),
+    color var(--dur-base) var(--ease),
+    box-shadow var(--dur-base) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+
+/* resting elevation: hairline border, no shadow — matches reader panes */
+.wb-panel,
+.wb-stat-card {
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+}
+
+.wb-stat-card:hover {
+  border-color: var(--border-strong);
+}
+
+/* .wb-main 的内嵌外观与显隐机制都在文件前部那一节，这里只剩一条继承档：
+   scrollbar-color 是继承属性，工作台子树里那些自己没写滚动条的滚动容器（弹层菜单
+   .wb-menu-pop 最典型）都从这一条拿到"静止不可见"。它必须挂在 .wb-content 而不是
+   .wb-main——.wb-main 是真正滚的那一层，它自己的计算值一旦不是 auto，前面那一族
+   ::-webkit-scrollbar 就会被引擎作废，内嵌外观连同闲时隐藏一起失效。
+   原来紧跟在后面的那条 scrollbar-width: thin 已经删掉，它是同一族规则里最贵的一个违例：
+   width 也是继承属性，于是 thin 会顺着 .wb-content 落到工作台里每一个滚动容器上——
+   包括 .wb-main 自己。按 644 那段的实测，scrollbar-width 的计算值不是 auto 就等于把
+   ::-webkit-scrollbar 整族作废，而 Safari 26.0–26.1 恰好"认 width、不认 color"，
+   那条槽既占着位又藏不住，就是用户圈出来的那一条灰杠。
+   color 这一条留下：它不预留布局空间，且在出事的那两版 Safari 上根本没被实现，
+   作废不了伪元素；需要它的只有走标准属性的 Gecko，那里 719 的 @supports 已经自带一份。 */
+.wb-content {
+  scrollbar-color: transparent transparent;
+}
+
+/* 表格里的自动增高笔记格：整条滚轴撤掉，滚轮与触控照旧能滚。基础外观归
+   phase3-research.css，这里只管滚动条。空内容也冒杠的根因不是内容而是尺寸口径：
+   JS 把 height 写成 scrollHeight，而 scrollHeight 不含上下各 1px 描边，box-sizing:
+   border-box 于是让 padding box 永远短这 2px，一格空的 textarea 也"溢出"2px。这 2px
+   该由 JS 补回 height 上；CSS 侧唯一的等价写法是改 box-sizing，而那会连带改掉
+   width: 100% 的溢出行为，为一颗描边不值得。槽位画在格内、不参与表格几何（列宽走
+   --wb-col-w，容器查询量的是 .wb-table-wrap），撤掉它反而把 thin 那 11px 还给正文。 */
+.wb-table .wb-notes-input {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.wb-table .wb-notes-input::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Inline "add submission record" form (SubmittedPage, replaces window.prompt).
+ * Only rule added by the audit-fix task; all other workbench states reuse
+ * existing wb-empty / wb-inline-input / offline-banner classes. */
+.wb-history-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  margin: var(--space-4) 0;
+}
+
+/* ── Workbench tables ──────────────────────────────────────────────────────
+   The three paper pages each render one dense table (research / submitted /
+   published) with an expandable detail row, replacing the old card wall.
+   Rows keep the card reorder contract: the drop hint is an inset accent edge
+   on the <tr> rather than a card outline. */
+/* The paper tables are a flat grid, not a card: no border, no radius, no scroll
+   box. A scroll container is what clips the right-hand columns, and it also
+   gives the absolutely positioned MenuSelect popover a scrollable ancestor whose
+   sticky columns shift the moment the popover opens.
+   Inline-size containment lets the grid shed columns by its own width: the shell
+   keeps the reader sidebar down to ~1000px, so a viewport breakpoint fires far
+   too late and the table is already 589px wide by then. */
+.wb-table-wrap {
+  overflow: visible;
+  container-type: inline-size;
+  container-name: wbtable;
+}
+.wb-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--text-base);
+}
+.wb-table thead th {
+  text-align: left;
+}
+.wb-table tbody td {
+  padding: var(--space-6);
+}
+.wb-table tbody tr:last-child > td {
+  border-bottom: 0;
+}
+.wb-table td.wb-empty {
+  padding: var(--space-13);
+}
+.wb-row--drop-top > td {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.wb-row--drop-bottom > td {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.wb-row--flash {
+  animation: wb-row-flash 1.6s var(--ease);
+}
+@keyframes wb-row-flash {
+  0%,
+  40% {
+    background: var(--accent-soft);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+/* expanded detail row */
+.wb-table .wb-row-detail > td {
+  border-bottom: 1px solid var(--border);
+}
+.wb-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+}
+.wb-detail-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+/* column metrics */
+.wb-col-grip {
+  white-space: nowrap;
+}
+.wb-col-date,
+.wb-col-year,
+.wb-col-count {
+  white-space: nowrap;
+}
+.wb-col-doi {
+  font-variant-numeric: tabular-nums;
+}
+.wb-col-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+.wb-col-actions > * + * {
+  margin-left: var(--space-3);
+}
+
+/* row furniture: drag handle, code, title, expand toggle */
+.wb-drag-handle {
+  margin-right: var(--space-3);
+  color: var(--text-faint);
+  cursor: grab;
+  opacity: 0.4;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+.wb-row:hover .wb-drag-handle {
+  opacity: 1;
+}
+.wb-drag-handle:active {
+  cursor: grabbing;
+}
+.wb-cell-title {
+  margin-bottom: var(--space-3);
+}
+.wb-expand {
+  flex: none;
+  width: var(--wb-icon-h);
+  height: var(--wb-icon-h);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-tertiary);
+  line-height: var(--leading-solid);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+.wb-expand--open {
+  color: var(--accent-strong);
+  transform: rotate(90deg);
+}
+
+/* compact controls inside table cells */
+.wb-table .wb-btn {
+  min-height: var(--wb-field-h);
+}
+/* Author/keyword pills sit directly under the title in a cell; the label is
+   redundant there and only pushes the row taller. */
+.wb-table .wb-chip-label {
+  display: none;
+}
+/* The dashed add-chip used to be display:none until the row was hovered — and
+   that is exactly what made a chip-less row jump: measured 57.0 → 77.3 (+20.3px)
+   on :hover, which shoves every row below it down a notch. The owner called it
+   "没有作者的行悬停突然放大". Keep the box in flow and fade opacity instead, so
+   the resting layout and the hovered layout are the same layout and row height
+   stops depending on where the pointer is.
+   触屏上这一条必须反过来：:hover 永远不会命中，opacity:0 的按钮虽然仍占位但看不见，
+   "悬停才出现"在没有悬停的设备上等于把"加作者/加关键词"整个动作藏掉。
+   键盘同理，靠 :focus-within 把这一档抬回 1（与 .wb-stage-handle 同一套做法）。 */
+.wb-table .wb-chip-editor .wb-chip-add {
+  opacity: 0;
+  pointer-events: none;
+}
+.wb-table .wb-row:hover .wb-chip-add,
+.wb-table .wb-chip-editor:focus-within .wb-chip-add {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .wb-table .wb-chip-editor .wb-chip-add {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+/* 研究阶段格：整格是一枚白面玻璃按键（材质见文件末尾的玻璃段——白面、鬓发边减淡到
+   分段器那一档、只留接触影），2×2 网格：上行分段进度轨 + 百分比，下行当前阶段名 +
+   展开尖角。点它展开/收起详情行，操作列不再另放展开箭头。 */
+.wb-stage-cell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--wb-field-h);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: var(--text-base);
+  line-height: var(--leading-ui);
+  text-align: left;
+  cursor: pointer;
+  /* 与 .wb-btn 同一档淡入淡出，但不含 transform：这一格在表格里，
+     按下去缩放会带着相邻列一起晃。 */
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+.wb-stage-cell-current {
+  grid-column: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  /* 白面（浅档就是 #fff）上三级墨还有 5.0:1 / 深档霜面 4.6:1，都在 AA 之上，
+     所以这一档保持三级，和百分比的二级墨差一档；灰井那版被迫提到二级是为了凑对比。 */
+  color: var(--text-tertiary);
+}
+.wb-stage-cell-caret {
+  grid-column: 2;
+  color: var(--text-tertiary);
+  transition:
+    transform var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+/* 展开入口的读法按苹果那套：合着时尖角朝右，开着才朝下。
+   悬停时尖角跟着提一档墨色，因为整格里只有它是"这里能点"的提示。 */
+.wb-stage-cell:hover .wb-stage-cell-caret {
+  color: var(--text-secondary);
+}
+.wb-stage-cell--open .wb-stage-cell-caret {
+  transform: rotate(90deg);
+}
+.wb-progress-text {
+  min-width: 32px;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.wb-deadline-hint {
+  color: var(--accent-strong);
+}
+/* 截止倒计时：和日历事件条共用一支色相——临近与今天同为琥珀、只换浓度，
+   逾期才是红。三个 --wb-badge-* 令牌沿用徽章家族的协议，底色由
+   phase3-submitted.css 从同一组令牌读出，所以这里改色相，药丸跟着变。 */
+.wb-deadline--soon,
+.wb-deadline--today {
+  --wb-badge-hue: var(--wb-hue-amber);
+  --wb-badge-tint: 12%;
+  color: var(--wb-hue-amber-ink);
+}
+.wb-deadline--today {
+  --wb-badge-tint: 20%;
+  font-weight: var(--fw-semibold);
+}
+.wb-deadline--overdue {
+  --wb-badge-hue: var(--wb-hue-red);
+  --wb-badge-tint: 12%;
+  color: var(--wb-hue-red-ink);
+  font-weight: var(--fw-semibold);
+}
+.wb-col-citations .wb-citation-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.wb-citation-main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  min-width: 0;
+}
+.wb-col-citations .wb-citation-number {
+  min-width: 26px;
+}
+.wb-col-citations .wb-citation-label {
+  margin-top: 0;
+}
+/* "从 Crossref 更新"会写记录，和"转至已发表"是同一族行内动词，
+   所以它跟着 --wb-field-h 走（原来另写 min-height:26，是同一行里的第四种高度）。
+   横向 padding 保持 --space-4：这列只有 156px 内容宽，按钮文字已占 96px。 */
+.wb-col-citations .wb-citation-fetch {
+  padding: var(--space-1) var(--space-4);
+  font-size: var(--text-xs);
+}
+
+/* ── Deadline calendar ───────────────────────────────────────────────────
+   Events are projections of submitted-paper deadlines, so the grid only has
+   to read well: one Monday-first month, urgency tinted by days remaining. */
+.wb-calendar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.wb-cal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-9);
+  flex-wrap: wrap;
+}
+/* 月历大标题：苹果月历质感。字距只在拉丁上收紧，中文保持 0。 */
+.wb-cal-head h2 {
+  margin: 0;
+  font-size: var(--text-2xl);
+  font-weight: var(--fw-bold);
+  line-height: var(--leading-display);
+}
+.wb-cal-head h2:lang(en) {
+  /* 21px 归 title 档，与 .brand__name / .preferences-header h2 同一个数；
+     metric 是给 26px 以上留的（.wb-stat-number）。 */
+  letter-spacing: var(--tracking-title);
+}
+.wb-cal-head p {
+  margin: var(--space-2) 0 0;
+  /* 这一行是"共 N 个截止"的说明文字。继承来的 .wb-muted 是 tertiary，
+     12px 下只有 3.2:1；副标题级别的信息不该靠降对比度来表达次要。 */
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+.wb-cal-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+.wb-cal-grid {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  /* 整块月历吃卡片玻璃：.wb-main → .workspace 一路 transparent，画布就在它
+     正下方，所以这一档透得出去。星期表头本来就是 transparent，格子也只有
+     邻月那一档铺色，因此一层 --card-glass 就够了——不给 42 个格子各叠一层，
+     那样只会把面板糊回实心。照片档与"减弱透明"由 --card-glass 自己的覆盖规则
+     接管（[data-canvas-photo="on"][data-theme="dark"] 与 prefers-reduced-transparency
+     那两处），这里不需要再写特例。 */
+  background: var(--card-glass);
+  overflow: hidden;
+}
+.wb-cal-weekday-row,
+.wb-cal-week-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.wb-cal-week {
+  border-bottom: 1px solid var(--border);
+}
+.wb-cal-week:last-child {
+  border-bottom: 0;
+}
+/* 星期表头：只靠字色和 0.5px 鬓发线分层，不做灰底条。它是 --surface-muted
+   （hover/药丸才浮起来）之外的另一类面，所以这里明确用 transparent 而不是
+   --surface——深色下 --surface 比纸面更亮，会把表头推到内容之前。
+   字色用 secondary 而不是 tertiary：11px 表头在 tertiary 下只有 3.2:1。 */
+.wb-cal-weekday {
+  padding: var(--space-5) var(--space-2);
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0;
+  text-align: center;
+}
+.wb-cal-cell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 96px;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border-right: 1px solid var(--border);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+/* Each week is its own seven-cell grid, so the 7n rule still lands on the
+   right edge of that week. The row separator lives on .wb-cal-week. */
+.wb-cal-cell:nth-child(7n) {
+  border-right: 0;
+}
+/* 非本月的格子往纸面里沉，而不是只把数字变灰——6 周窗口里首尾两行常常整行
+   都是邻月，没有底色分区时读起来像数据缺失。 */
+.wb-cal-cell--other {
+  background: var(--wb-recede);
+}
+.wb-cal-cell--other .wb-cal-day {
+  /* 非本月的日期数字：比本月低一档，但仍要过 AA——原来用 --text-tertiary，
+     实测在白底上只有 3.2:1（13px 半粗按正文算，需要 4.5:1）。本月/邻月 =
+     text/text-secondary 这一档差，正好是苹果月历"本月黑、邻月灰"的读法，
+     而 secondary 本身是合规灰。 */
+  color: var(--text-secondary);
+}
+.wb-cal-cell:hover {
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+/* 没有 .wb-cal-cell--today 规则，这是有意的：当天已经由实心日期圆点承担，
+   整格再铺一层淡底就成了"同一日期强调三次"，而且那层淡蓝和邻月沉底、hover
+   淡底都极接近，反而互相看不清。markup 上的 wb-cal-cell--today 只作为语义标记。 */
+.wb-cal-day {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-full);
+  /* 本月日期是主信息，用正文级近黑；邻月降一档到 secondary（见上面的规则），
+     两档都在 AA 之上。 */
+  color: var(--text);
+  font-size: var(--text-base);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+}
+/* 当天圆点是实心主色面，和主按钮、阶段勾选泡共用同一对令牌：
+   浅档深蓝底+近白字 5.21:1，深档淡蓝底+深墨字 7.92:1。 */
+.wb-cal-day--today {
+  background: var(--accent-solid);
+  color: var(--accent-solid-ink);
+}
+/* 事件条：几何/字号/色相三层都只写在这里。
+   色相走全局 --wb-hue-*：逾期=红、今天与临近=同一支琥珀只是更浓，
+   和表里的状态药丸共用一个色相池，不再引入第三套 --warning/--danger。
+   文字用 -ink（深底/浅底自动换档），淡底只有 10–22%，AA 靠字色而不是靠浓底。
+   左侧 2px 实色条保留：它是 Apple 日历的"提醒事项"式分区记号。 */
+.wb-cal-event {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-left: 2px solid var(--wb-cal-hue, var(--accent));
+  border-radius: var(--radius-sm);
+  /* 色相淡底不吃"月历那一层玻璃"的底：芯片自己先落一档接近实心的面，再往上上色相。
+     原因是量出来的——月历容器是 70% 白，画布顶端 #cfe0f6 比白暗 5%，10% 主色淡底压在
+     这层暗底上，11px 的字在 warm-paper 档掉到 4.47:1，差 0.03 就是 AA 以下。
+     和表头/详情抽屉同一条规矩（见文件末尾"坐在滚动内容之上"那组）：字要读清的那一面
+     用接近实心的白，通透留给容器——芯片只有 200×18，它不透也不影响整块月历的观感。 */
+  background-color: var(--wb-cal-chip-plate);
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--wb-cal-hue, var(--accent)) var(--wb-cal-tint, 10%), transparent),
+    color-mix(in srgb, var(--wb-cal-hue, var(--accent)) var(--wb-cal-tint, 10%), transparent)
+  );
+  color: var(--wb-cal-ink, var(--accent-strong));
+  font-size: var(--text-xs);
+  font-weight: var(--fw-medium);
+  text-align: left;
+  cursor: pointer;
+  transition: box-shadow var(--dur-fast) var(--ease);
+}
+.wb-cal-event:hover {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 35%, transparent);
+}
+.wb-cal-event--soon {
+  --wb-cal-hue: var(--wb-hue-amber);
+  --wb-cal-ink: var(--wb-hue-amber-ink);
+  --wb-cal-tint: 12%;
+}
+.wb-cal-event--today {
+  --wb-cal-hue: var(--wb-hue-amber);
+  --wb-cal-ink: var(--wb-hue-amber-ink);
+  --wb-cal-tint: 20%;
+  font-weight: var(--fw-semibold);
+}
+.wb-cal-event--overdue {
+  --wb-cal-hue: var(--wb-hue-red);
+  --wb-cal-ink: var(--wb-hue-red-ink);
+  --wb-cal-tint: 12%;
+}
+.wb-cal-event-code {
+  flex: none;
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.wb-cal-event-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-cal-more {
+  align-self: flex-start;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  /* 11px 半粗的"+N"是交互控件，tertiary 只有 3.2:1；提到 secondary 后 5.3:1。
+     hover 仍换到主色，所以静置和悬停之间还有明确的一档差。 */
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+}
+.wb-cal-more:hover {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+/* Task ranges: a lane under each week's cells, so a bar can span days
+   without fighting the per-day chips. A range crossing a week boundary is
+   split into segments; only the real start/end gets a rounded cap. */
+.wb-cal-task-lane {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-auto-rows: 20px;
+  gap: 4px 0;
+  padding: 4px 0 6px;
+  border-top: 1px dashed color-mix(in srgb, var(--border-strong) 55%, transparent);
+  background: color-mix(in srgb, var(--surface-muted) 38%, transparent);
+}
+.wb-cal-task-bar {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  margin-inline: 2px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--wb-hue-teal) 14%, var(--surface-raised));
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--wb-hue-teal) 30%, transparent);
+  color: var(--text);
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: box-shadow var(--dur-fast) var(--ease);
+}
+.wb-cal-task-bar::before {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  content: "";
+  background: var(--wb-hue-teal);
+  border-radius: var(--radius-full);
+}
+.wb-cal-task-bar:hover {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wb-hue-teal) 48%, transparent);
+}
+.wb-cal-task-bar--continues-left {
+  margin-left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.wb-cal-task-bar--continues-right {
+  margin-right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.wb-cal-task-bar-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb-cal-unscheduled {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.wb-cal-unscheduled h3 {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+}
+.wb-cal-unscheduled ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wb-cal-unscheduled-item {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-5);
+  padding: var(--space-3) var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.wb-cal-unscheduled-item:hover {
+  border-color: var(--border-strong);
+}
+.wb-cal-unscheduled-item span {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-xs);
+  font-weight: var(--fw-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-cal-unscheduled-item small {
+  flex: none;
+  color: var(--text-tertiary);
+  font-size: var(--text-2xs);
+}
+.wb-cal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-9);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+.wb-cal-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.wb-cal-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--text-faint);
+}
+/* 图例点：颜色即事件条的色相本体，不再是 --warning/--danger。
+   临近比今天低一档浓度，和上面 tint 的 12% / 22% 关系一致。 */
+.wb-cal-dot--overdue {
+  background: var(--wb-hue-red);
+}
+.wb-cal-dot--today {
+  background: var(--wb-hue-amber);
+}
+.wb-cal-dot--soon {
+  background: color-mix(in srgb, var(--wb-hue-amber) 55%, transparent);
+}
+.wb-cal-dot--task {
+  background: var(--wb-hue-teal);
+}
+
+@media (max-width: 900px) {
+  .wb-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wb-cal-cell {
+    min-height: 72px;
+    padding: var(--space-2);
+  }
+  .wb-cal-event-title {
+    display: none;
+  }
+}

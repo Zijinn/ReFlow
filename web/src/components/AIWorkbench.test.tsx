@@ -232,6 +232,28 @@ describe("AIWorkbench stop control", () => {
     expect(vi.mocked(api.cancelJob)).toHaveBeenCalledTimes(1)
   })
 
+  it("does not revive a cancelled job when the first status poll returns late", async () => {
+    let finish!: (value: Job) => void
+    vi.mocked(api.getJob).mockImplementationOnce(
+      () =>
+        new Promise<Job>((resolve) => {
+          finish = resolve
+        }),
+    )
+    const { container } = renderPanel()
+    submit()
+    const stop = await screen.findByRole("button", { name: "Stop generating" })
+    await waitFor(() => expect(api.getJob).toHaveBeenCalledTimes(1))
+    fireEvent.click(stop)
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Stop generating" })).toBeNull(),
+    )
+    act(() => finish(job("running")))
+    await flush()
+    expect(container.querySelector(".ai-chat__message--pending")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Stop generating" })).toBeNull()
+  })
+
   it("renders the in-flight line inside the thread, above a composer that stays last", async () => {
     vi.mocked(api.getJob).mockResolvedValue(job("running"))
     const { container } = renderPanel()

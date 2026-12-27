@@ -3,7 +3,8 @@ import { useMemo } from "react"
 import type { CSSProperties } from "react"
 
 import { useTranslation } from "../../lib/i18n"
-import { isoWeek, startOfDay, type GanttWindow } from "./ganttUtils"
+import type { TaskUrgency } from "./utils"
+import { ganttBar, isoWeek, startOfDay, type GanttWindow } from "./ganttUtils"
 
 export function GanttToolbar(props: { window: GanttWindow }) {
   const { t, locale } = useTranslation()
@@ -98,6 +99,34 @@ export function GanttDays(props: { window: GanttWindow }) {
           </div>
         )
       })}
+    </div>
+  )
+}
+
+export function GanttTrack({
+  dates,
+  window,
+  state,
+}: {
+  dates: { start_date: string; due_date: string }
+  window: GanttWindow
+  state: TaskUrgency | "closed" | "idle" | null
+}) {
+  const { t } = useTranslation()
+  const { start_date: start, due_date: due } = dates
+  const bar = ganttBar(start, due, window.windowStart, window.dayCount)
+  return (
+    <div className="wb-gantt-track" style={{ "--gantt-days": window.dayCount } as CSSProperties}>
+      {bar ? (
+        <span
+          className={`wb-gantt-bar wb-gantt-bar--${state ?? "future"}`}
+          style={{ left: `${bar.left}%`, width: `${bar.width}%` }}
+          role="img"
+          aria-label={`${start || "—"} – ${due || "—"}`}
+        />
+      ) : !start && !due ? (
+        <span className="wb-gantt-empty">{t("taskTimelineUnscheduled")}</span>
+      ) : null}
     </div>
   )
 }

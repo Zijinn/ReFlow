@@ -13,7 +13,9 @@ import type {
 } from "../../api/types"
 import { useReaderStore } from "../../store/reader"
 import { useToastStore } from "../../store/toast"
+import { makePaper } from "../../test/researchPaper"
 import { TaskBoard } from "./TaskBoard"
+import { indexThread, patchStep } from "./taskBoardModel"
 
 // Same harness as the other workbench suites: the real client module is spread
 // so `APIError` stays usable, and every entry point this board touches is
@@ -461,6 +463,132 @@ describe("TaskBoard urgency palette", () => {
     )
     expect(screen.getByText("Future card").closest(".wb-task-card")).toHaveClass(
       "wb-task-card--future",
+    )
+  })
+})
+
+describe("task board indexing and targeted changes", () => {
+  it("sorts layers and cards once, keeping item order for ties without reordering the response", () => {
+    const first = layer("first", "First", 0)
+    const last = layer("last", "Last", 1)
+    const source = thread({
+      id: THREAD_ID,
+      layers: [last, first],
+      items: [
+        item({
+          id: "b",
+          position: 1,
+          assignments: [
+            assignment({ id: "b1", layer_id: first.id, position: 1 }),
+            assignment({ id: "b2", layer_id: last.id, position: 0 }),
+          ],
+        }),
+        item({
+          id: "a",
+          position: 0,
+          assignments: [assignment({ id: "a1", layer_id: first.id, position: 1 })],
+        }),
+        item({
+          id: "c",
+          position: 2,
+          assignments: [assignment({ id: "c1", layer_id: first.id, position: 0 })],
+        }),
+      ],
+    })
+    const view = indexThread(source)
+    expect(view.layers).toEqual([first, last])
+    expect(view.cardsByLayer.get(first.id)?.map((card) => card.assignment.id)).toEqual([
+      "c1",
+      "a1",
+      "b1",
+    ])
+    expect(view.cardsByLayer.get(last.id)?.map((card) => card.assignment.id)).toEqual(["b2"])
+    expect(source.layers).toEqual([last, first])
+    expect(source.items.map((row) => row.id)).toEqual(["b", "a", "c"])
+  })
+
+  it("only copies the path to the modified step, including when a task spans layers", () => {
+    const a = assignment({
+      id: "a",
+      layer_id: "layer",
+      steps: [step("s1", "Check", false), step("s2", "Other", false)],
+    })
+    const b = assignment({ id: "b", layer_id: "other" })
+    const other = item({ id: "unrelated" })
+    const task = item({ id: "target", assignments: [a, b], progress: 52 })
+    const source = tree(
+      thread({ id: THREAD_ID, items: [other, task] }),
+      thread({ id: "other-thread" }),
+    )
+    const change = { assignmentID: "a", stepID: "s1", done: true }
+    const result = patchStep(source, change)
+    expect(result.items[1]).toBe(source.items[1])
+    expect(result.items[0]?.items[0]).toBe(other)
+    const changed = at(at(result.items, 0).items, 1)
+    expect(changed.progress).toBe(52)
+    expect(changed.assignments[1]).toBe(b)
+    expect(changed.assignments[0]?.steps[1]).toBe(a.steps[1])
+    expect(changed.assignments[0]?.steps[0]?.done).toBe(true)
+    expect(a.steps[0]?.done).toBe(false)
+    expect(patchStep(result, change)).toBe(result)
+    expect(patchStep(source, { ...change, assignmentID: "b" })).toBe(source)
+  })
+
+  it("resets submenus on Escape or an outside click and links the selected paper on demand", async () => {
+    const paper = makePaper({ id: "p", title: "Trade flows" })
+    vi.mocked(api.listResearchPapers).mockImplementation((kind) =>
+      Promise.resolve({ items: kind === "submitted" ? [paper] : [] }),
+    )
+    renderBoard(
+      tree(
+        thread({
+          id: THREAD_ID,
+          layers: [layer("first", "First", 0), layer("last", "Last", 1)],
+          items: [item({ id: "x", assignments: [assignment({ id: "a", layer_id: "first" })] })],
+        }),
+      ),
+    )
+    const button = await screen.findByRole("button", { name: "Task actions" })
+    const open = () => fireEvent.click(button)
+    const choose = (name: string) => fireEvent.click(screen.getByRole("menuitem", { name }))
+    open()
+    choose("Link to paper")
+    await screen.findByRole("menuitem", { name: paper.title })
+    fireEvent.keyDown(document, { key: "Escape" })
+    expect(screen.queryByRole("menu")).toBeNull()
+    open()
+    choose("Add to another layer")
+    expect(screen.getByRole("menuitem", { name: "L2 · Last" })).toBeInTheDocument()
+    fireEvent.pointerDown(document.body)
+    open()
+    choose("Link to paper")
+    choose(paper.title)
+    await waitFor(() => expect(api.updateTaskItem).toHaveBeenCalledWith("x", { paper_id: "p" }))
+    expect(screen.queryByRole("menu")).toBeNull()
+  })
+
+  it("reorders by task position even when assignment positions and original array order differ", async () => {
+    renderBoard(
+      tree(
+        thread({
+          id: THREAD_ID,
+          layers: [layer("l", "Layer", 0)],
+          items: ["b", "c", "a"].map((id, position) =>
+            item({
+              id,
+              position: "abc".indexOf(id),
+              title: "task " + id,
+              assignments: [assignment({ id: "slot-" + id, layer_id: "l", position })],
+            }),
+          ),
+        }),
+      ),
+    )
+    const buttons = await screen.findAllByRole("button", { name: "Task actions" })
+    fireEvent.click(at(buttons, 0))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move up" }))
+    await waitFor(() =>
+      expect(api.reorderTaskItems).toHaveBeenCalledWith(THREAD_ID, ["b", "a", "c"]),
     )
   })
 })

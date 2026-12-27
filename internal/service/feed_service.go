@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
 	readability "codeberg.org/readeck/go-readability/v2"
 	"github.com/Zijinn/ReFlow/internal/domain"
@@ -131,11 +132,13 @@ func (s *FeedService) FetchReadability(ctx context.Context, entryID string) erro
 type ImportProgress func(current, total int)
 
 type FeedService struct {
-	db         *sql.DB
-	fetcher    *feedcore.Fetcher
-	parser     *feedcore.Parser
-	discoverer *feedcore.Discoverer
-	rssHubBase string
+	db          *sql.DB
+	fetcher     *feedcore.Fetcher
+	parser      *feedcore.Parser
+	discoverer  *feedcore.Discoverer
+	rssHubBase  string
+	journalGate chan struct{}
+	journalNext time.Time
 }
 
 func NewFeedService(db *sql.DB, fetcher *feedcore.Fetcher) *FeedService {
@@ -144,11 +147,12 @@ func NewFeedService(db *sql.DB, fetcher *feedcore.Fetcher) *FeedService {
 	}
 	parser := feedcore.NewParser()
 	return &FeedService{
-		db:         db,
-		fetcher:    fetcher,
-		parser:     parser,
-		discoverer: feedcore.NewDiscoverer(fetcher, parser),
-		rssHubBase: feedcore.DefaultRSSHubBase,
+		db:          db,
+		journalGate: make(chan struct{}, 1),
+		fetcher:     fetcher,
+		parser:      parser,
+		discoverer:  feedcore.NewDiscoverer(fetcher, parser),
+		rssHubBase:  feedcore.DefaultRSSHubBase,
 	}
 }
 
@@ -215,40 +219,7 @@ func (s *FeedService) Discover(ctx context.Context, rawURL string) ([]domain.Fee
 }
 
 func (s *FeedService) RefreshFeed(ctx context.Context, feedID string) (int, error) {
-	stored, err := storage.GetSubscribedFeed(ctx, s.db, domain.DefaultProfileID, feedID)
-	if err != nil {
-		return 0, err
-	}
-	fetched, err := s.fetcher.Fetch(ctx, stored.URL, feedcore.Validators{
-		ETag:         stored.ETag,
-		LastModified: stored.LastModified,
-	})
-	if err != nil {
-		code := "refresh_error"
-		var fetchError *feedcore.FetchError
-		if errors.As(err, &fetchError) {
-			code = fetchError.Code
-		}
-		_ = storage.MarkFeedFailure(ctx, s.db, feedID, code, err.Error())
-		return 0, err
-	}
-	if fetched.NotModified {
-		return 0, storage.MarkFeedNotModified(ctx, s.db, feedID)
-	}
-	parsed, err := s.parser.Parse(fetched.Body, fetched.URL)
-	if err != nil {
-		_ = storage.MarkFeedFailure(ctx, s.db, feedID, "parse_error", err.Error())
-		return 0, err
-	}
-	parsed = limitParsedEntries(parsed)
-	inserted, err := storage.SaveFeedRefresh(ctx, s.db, domain.DefaultProfileID, feedID, parsed, fetched.ETag, fetched.LastModified)
-	if err != nil {
-		return 0, err
-	}
-	if err := storage.ApplyRulesToFeed(ctx, s.db, domain.DefaultProfileID, feedID, inserted); err != nil {
-		return len(inserted), err
-	}
-	return len(inserted), nil
+	return s.refreshFeed(ctx, feedID, s.fetcher.Fetch)
 }
 
 func (s *FeedService) ImportOPML(ctx context.Context, data []byte, progress ImportProgress) (int, error) {

@@ -1,13 +1,14 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuickTasks, useTaskThreads } from "./useWorkbenchData"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { CalendarBlank, CaretLeft, CaretRight, Plus, WarningCircle } from "@phosphor-icons/react"
-import { useMemo, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react"
-
 import {
-  listQuickTasks,
-  listTaskThreads,
-  updateQuickTask,
-  updateTaskAssignment,
-} from "../../api/client"
+  useMemo,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from "react"
+
+import { updateQuickTask, updateTaskAssignment } from "../../api/client"
 import type { TaskItemStatus } from "../../api/types"
 import { useTranslation } from "../../lib/i18n"
 import { useLocalDay } from "../../lib/useLocalDay"
@@ -134,14 +135,8 @@ export function TaskTimeline(props: { offline?: boolean; onNewQuick: () => void 
   const [mode, setMode] = useState<TimelineMode>("week")
   const [anchor, setAnchor] = useState<Date>(() => startOfDay(new Date()))
 
-  const threadsQuery = useQuery({
-    queryKey: TASK_QUERY_KEY,
-    queryFn: ({ signal }: { signal: AbortSignal }) => listTaskThreads(signal),
-  })
-  const quickQuery = useQuery({
-    queryKey: QUICK_TASK_QUERY_KEY,
-    queryFn: ({ signal }: { signal: AbortSignal }) => listQuickTasks(signal),
-  })
+  const threadsQuery = useTaskThreads()
+  const quickQuery = useQuickTasks()
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: TASK_QUERY_KEY })
@@ -204,22 +199,28 @@ export function TaskTimeline(props: { offline?: boolean; onNewQuick: () => void 
   const quickRows = useMemo<TimelineRow[]>(
     () =>
       quickTasks.map((task) => {
-        const start = task.start_date && task.due_date && task.start_date > task.due_date ? task.due_date : task.start_date
-        const due = task.start_date && task.due_date && task.start_date > task.due_date ? task.start_date : task.due_date
+        const start =
+          task.start_date && task.due_date && task.start_date > task.due_date
+            ? task.due_date
+            : task.start_date
+        const due =
+          task.start_date && task.due_date && task.start_date > task.due_date
+            ? task.start_date
+            : task.due_date
         return {
-        key: `quick-${task.id}`,
-        kind: "quick",
-        id: task.id,
-        title: task.title,
-        subtitle: dateRange(start, due) || t("taskViewQuick"),
-        start,
-        due,
-        state: task.completed
-          ? "closed"
-          : task.due_date && task.due_date < todayKey
-            ? "overdue"
-            : "active",
-        urgency: task.completed ? null : taskUrgency(due, today),
+          key: `quick-${task.id}`,
+          kind: "quick",
+          id: task.id,
+          title: task.title,
+          subtitle: dateRange(start, due) || t("taskViewQuick"),
+          start,
+          due,
+          state: task.completed
+            ? "closed"
+            : task.due_date && task.due_date < todayKey
+              ? "overdue"
+              : "active",
+          urgency: task.completed ? null : taskUrgency(due, today),
         }
       }),
     [quickTasks, t, today, todayKey],
@@ -240,25 +241,39 @@ export function TaskTimeline(props: { offline?: boolean; onNewQuick: () => void 
               item.assignments
                 .filter((assignment) => assignment.layer_id === layer.id)
                 .map((assignment) => {
-                  const start = assignment.start_date && assignment.due_date && assignment.start_date > assignment.due_date ? assignment.due_date : assignment.start_date
-                  const due = assignment.start_date && assignment.due_date && assignment.start_date > assignment.due_date ? assignment.start_date : assignment.due_date
+                  const start =
+                    assignment.start_date &&
+                    assignment.due_date &&
+                    assignment.start_date > assignment.due_date
+                      ? assignment.due_date
+                      : assignment.start_date
+                  const due =
+                    assignment.start_date &&
+                    assignment.due_date &&
+                    assignment.start_date > assignment.due_date
+                      ? assignment.start_date
+                      : assignment.due_date
                   return {
-                  key: `assignment-${assignment.id}`,
-                  kind: "assignment" as const,
-                  id: assignment.id,
-                  title: item.title,
-                  subtitle: assignmentSubtitle(
-                    layer.name,
+                    key: `assignment-${assignment.id}`,
+                    kind: "assignment" as const,
+                    id: assignment.id,
+                    title: item.title,
+                    subtitle: assignmentSubtitle(
+                      layer.name,
+                      start,
+                      due,
+                      assignment.steps.filter((step) => step.done).length,
+                      assignment.steps.length,
+                      t("taskStepUnit"),
+                    ),
                     start,
                     due,
-                    assignment.steps.filter((step) => step.done).length,
-                    assignment.steps.length,
-                    t("taskStepUnit"),
-                  ),
-                  start,
-                  due,
-                  state: stateForItem(item.status, assignment.closed, isPastDue(assignment.due_date, todayKey)),
-                  urgency: assignment.closed ? null : taskUrgency(due, today),
+                    state: stateForItem(
+                      item.status,
+                      assignment.closed,
+                      isPastDue(assignment.due_date, todayKey),
+                    ),
+                    urgency: assignment.closed ? null : taskUrgency(due, today),
                   }
                 }),
             )
@@ -317,7 +332,12 @@ export function TaskTimeline(props: { offline?: boolean; onNewQuick: () => void 
     for (const thread of visibleThreads) {
       for (const item of thread.items) {
         for (const assignment of item.assignments) {
-          const inWindow = isInWindow(assignment.start_date, assignment.due_date, windowStart, dayCount)
+          const inWindow = isInWindow(
+            assignment.start_date,
+            assignment.due_date,
+            windowStart,
+            dayCount,
+          )
           if (inWindow) longInWindow += 1
           if (!assignment.start_date && !assignment.due_date && !assignment.closed) unscheduled += 1
           if (!assignment.closed && isPastDue(assignment.due_date, todayKey)) overdue += 1
@@ -383,7 +403,11 @@ export function TaskTimeline(props: { offline?: boolean; onNewQuick: () => void 
           >
             <CaretLeft size={15} weight="bold" aria-hidden="true" />
           </button>
-          <button type="button" className="wb-btn" onClick={() => setAnchor(startOfDay(new Date()))}>
+          <button
+            type="button"
+            className="wb-btn"
+            onClick={() => setAnchor(startOfDay(new Date()))}
+          >
             {t("taskTimelineToday")}
           </button>
           <button
@@ -451,7 +475,11 @@ export function TaskTimeline(props: { offline?: boolean; onNewQuick: () => void 
           </button>
         </div>
       ) : (
-        <div className="wb-tm-tl-card" data-mode={mode} style={{ "--tm-days": dayCount } as CSSProperties}>
+        <div
+          className="wb-tm-tl-card"
+          data-mode={mode}
+          style={{ "--tm-days": dayCount } as CSSProperties}
+        >
           <div className="wb-tm-tl-header">
             <div className="wb-tm-tl-header-label">{t("taskTimelineColumns")}</div>
             <div className="wb-tm-tl-header-days">
@@ -489,7 +517,10 @@ export function TaskTimeline(props: { offline?: boolean; onNewQuick: () => void 
 
           {scheduledLong.map((thread) => (
             <div key={thread.id} className="wb-tm-tl-thread">
-              <TimelineGroupHead label={thread.name} count={thread.layers.reduce((sum, layer) => sum + layer.rows.length, 0)} />
+              <TimelineGroupHead
+                label={thread.name}
+                count={thread.layers.reduce((sum, layer) => sum + layer.rows.length, 0)}
+              />
               {thread.layers.map((layer) => (
                 <div key={layer.id} className="wb-tm-tl-layer">
                   <div className="wb-tm-tl-layer-head">
@@ -521,16 +552,20 @@ export function TaskTimeline(props: { offline?: boolean; onNewQuick: () => void 
                     <small>{row.subtitle}</small>
                   </div>
                   <div className="wb-tm-tl-track">
-                    <span className="wb-tm-tl-unscheduled-text">{t("taskTimelineUnscheduled")}</span>
+                    <span className="wb-tm-tl-unscheduled-text">
+                      {t("taskTimelineUnscheduled")}
+                    </span>
                   </div>
                 </div>
               ))}
             </>
           )}
 
-          {scheduledQuick.length === 0 && scheduledLong.length === 0 && unscheduled.length === 0 && (
-            <div className="wb-tm-tl-empty">{t("taskTimelineEmpty")}</div>
-          )}
+          {scheduledQuick.length === 0 &&
+            scheduledLong.length === 0 &&
+            unscheduled.length === 0 && (
+              <div className="wb-tm-tl-empty">{t("taskTimelineEmpty")}</div>
+            )}
         </div>
       )}
     </div>
@@ -539,7 +574,9 @@ export function TaskTimeline(props: { offline?: boolean; onNewQuick: () => void 
 
 function TlStat(props: { label: string; value: number; tone?: "warn" | "done" }) {
   return (
-    <div className={`wb-tm-tl-stat ${props.value > 0 && props.tone ? `wb-tm-tl-stat--${props.tone}` : ""}`}>
+    <div
+      className={`wb-tm-tl-stat ${props.value > 0 && props.tone ? `wb-tm-tl-stat--${props.tone}` : ""}`}
+    >
       <b>{props.value}</b>
       <span>{props.label}</span>
     </div>

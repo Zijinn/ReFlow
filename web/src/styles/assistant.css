@@ -1,0 +1,285 @@
+/* Shared AI assistant: a real workspace column on wide screens, a full-height sheet on small ones. */
+.workspace-body--ai-open {
+  grid-template-columns: minmax(0, 1fr) var(--ai-panel-width);
+}
+.app-shell--reader-open .workspace-body--ai-open {
+  grid-template-columns: var(--timeline-width) minmax(360px, 1fr) var(--ai-panel-width);
+}
+.ai-workbench,
+.ai-workbench.ai-workbench--open {
+  position: relative;
+  z-index: var(--z-overlay);
+  display: block;
+  width: var(--ai-panel-width);
+  height: 100%;
+  min-width: 0;
+  margin: 0;
+  overflow: visible;
+  background: var(--surface-raised);
+  border: 0;
+  border-left: 1px solid var(--border-strong);
+}
+.ai-workbench__body {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  width: 100%;
+  height: 100%;
+  padding: 0 var(--space-9) var(--space-10);
+  overflow: auto;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.ai-workbench__resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+  z-index: var(--z-raised);
+  width: 10px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  cursor: col-resize;
+  touch-action: none;
+}
+.ai-workbench__resize::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+  content: "";
+  background: var(--border-strong);
+  transition:
+    width var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease);
+}
+.ai-workbench__resize:hover::after,
+.ai-workbench__resize:focus-visible::after {
+  width: 2px;
+  background: var(--accent);
+}
+.ai-workbench__header {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-raised);
+  background: var(--surface-raised);
+}
+.ai-chat {
+  display: flex;
+  min-height: 340px;
+  flex-direction: column;
+}
+.ai-chat__messages {
+  flex: 1;
+}
+.ai-chat__suggestions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin-bottom: var(--space-7);
+}
+.ai-chat__suggestions button {
+  min-height: 42px;
+  padding: var(--space-4) var(--space-5);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  text-align: left;
+  background: var(--control-glass);
+  border: 1px solid var(--control-glass-edge);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--control-glass-shadow-quiet);
+  transition:
+    color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-base) var(--ease);
+}
+/* 悬停不给它换一坨实心浅蓝：面仍是那 78% 白玻璃，主色只作为一层薄纱骑在
+   background-image 上，所以 --control-glass-shadow-quiet 那圈接触影也留着。 */
+.ai-chat__suggestions button:hover {
+  color: var(--text);
+  background-color: var(--control-glass);
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--accent-soft) 46%, transparent),
+    color-mix(in srgb, var(--accent-soft) 46%, transparent)
+  );
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--control-glass-edge));
+}
+/* 这一档原来是"面板是实心白纸，所以控件也跟着白底 + 可见灰边"，为的是躲开当时全局那层
+   灰填色（.select-input 的 --surface-muted 混合）。两个前提都没了：面板上面刚换成磨砂壳层，
+   全局控件也换成了白玻璃阶梯，于是这条 (0,2,0) 的钉法只剩下把选择器钉回实心白纸、
+   并且用 --border-strong 那根 18% 近黑描边盖掉文件末尾的 --control-glass-edge。
+   现在只保留这一族真正还需要收窄的那一件事：两枚选择器并排在一栏 300–600px 的面板里，
+   共享档那层 0 8px 20px 环境影在这个尺度上会互相糊成一片灰，按 .wb-stage-cell 同一档
+   收成接触影。底色、描边、hover 全部交还给文件末尾的共享玻璃控件。 */
+.ai-workbench .select-input {
+  box-shadow: var(--control-glass-shadow-quiet);
+}
+.reader-toast {
+  position: absolute;
+  top: 58px;
+  right: 14px;
+  z-index: var(--z-sticky);
+  max-width: min(360px, calc(100% - 28px));
+  padding: var(--space-5) var(--space-6);
+  color: var(--text);
+  font-size: var(--text-xs);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-panel);
+}
+.reader-toast--error {
+  color: var(--danger-strong);
+}
+
+@media (min-width: 901px) and (max-width: 1365px) {
+  .workspace-body {
+    position: relative;
+  }
+  .workspace-body--ai-open,
+  .workspace-body--ai-open {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .app-shell--reader-open .workspace-body--ai-open {
+    grid-template-columns: var(--timeline-width) minmax(360px, 1fr);
+  }
+  .ai-workbench,
+  .ai-workbench.ai-workbench--open {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    height: auto;
+    box-shadow: -18px 0 48px rgb(20 22 26 / 0.12);
+  }
+}
+
+@media (max-width: 900px) {
+  .workspace-body--ai-open,
+  .app-shell--reader-open .workspace-body--ai-open {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ai-workbench,
+  .ai-workbench.ai-workbench--open {
+    position: fixed;
+    inset: 54px 0 calc(var(--mobile-nav-height) + env(safe-area-inset-bottom));
+    z-index: calc(var(--z-modal) + 1);
+    width: 100% !important;
+    height: auto;
+    border-left: 0;
+  }
+  .app-shell--reader-open .ai-workbench,
+  .app-shell--reader-open .ai-workbench.ai-workbench--open {
+    inset: 0;
+  }
+  .ai-workbench__resize {
+    display: none;
+  }
+  .ai-workbench__body {
+    padding-right: max(var(--space-9), env(safe-area-inset-right));
+    padding-left: max(var(--space-9), env(safe-area-inset-left));
+  }
+}
+
+/* 工作台的对话面板：宽度不够时浮在表上，而不是从表里切走一整条 380px。
+   上面那一档（901–1365）是给阅读器定的，量的是正文——minmax(360px,1fr) 就够排版；
+   九列固定几何的工作台表格要的多得多，所以这一档比阅读器早得多。算法按在研表宽档推：
+   除标题外各列确定宽之和 1120（68 拖拽柄 +168 阶段 +152 标签 +168 期刊 +168 下一步
+   +98 截止 +176 备注 +122 操作），其中 .wb-col-note 在 ≤1240、.wb-col-text 在 ≤1040
+   两档已经让位，剩 784；标题要读到 240px 就得给容器 1024。容器 = .wb-main 减左右
+   40 内衬再减 10 滚动槽，.wb-shell = .wb-main + 面板 380，再加默认侧栏 232 → 1726，
+   取整 1720。侧栏可拖（下限 210）、面板宽度也可拖，所以这一档在 ±22px 内是近似——
+   真正的判据是"表格读不读得动"，不是视口数字。
+   这里用 position: fixed 而不是给 .wb-shell 加 position: relative：面板现在就是
+   .wb-shell 这个 flex 行的最后一个子项，而 .wb-shell 通过 grid-row: 1 / -1 顶到窗口
+   右缘和上下缘，所以 fixed 的 right/top/bottom:0 复现的是同一块矩形，却不会给 .wb-shell
+   里所有绝对定位的后代换一个新的包含块。代价是它不再跟随侧栏拖动——而侧栏在左边，
+   面板贴的是右缘，两者不相干。 */
+@media (min-width: 901px) and (max-width: 1720px) {
+  .wb-shell > .ai-workbench.ai-workbench--open {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    height: auto;
+    box-shadow: -18px 0 48px rgb(20 22 26 / 0.12);
+  }
+}
+
+/* Refined source list and full-width reading canvas. */
+.sidebar {
+  padding: max(var(--space-7), env(safe-area-inset-top)) var(--space-6) var(--space-7) max(var(--space-6), env(safe-area-inset-left));
+  background: color-mix(in srgb, var(--surface-raised) 92%, var(--accent-soft));
+}
+.sidebar__header {
+  padding: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-2);
+}
+.brand {
+  gap: var(--space-5);
+}
+.subscription-section {
+  min-height: 0;
+  margin-top: var(--space-8);
+}
+.library-toolbar {
+  padding: 0 var(--space-3) var(--space-3) var(--space-5);
+}
+.library-toolbar h2 {
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+  font-weight: var(--fw-bold);
+}
+.library-toolbar .icon-button {
+  border-radius: var(--radius-md);
+}
+.subscription-scroll {
+  padding-bottom: var(--space-5);
+}
+.folder-tree-row .folder-row,
+.feed-row--nested {
+  gap: var(--space-5);
+  border-radius: var(--radius-md);
+  cursor: grab;
+}
+.folder-tree-row .folder-row:active,
+.feed-row--nested:active {
+  cursor: grabbing;
+}
+.folder-tree-row .folder-row {
+  font-size: var(--text-lg);
+  font-weight: var(--fw-semibold);
+}
+.folder-tree-row .folder-row > svg {
+  color: var(--accent-strong);
+}
+.feed-row--nested {
+  font-weight: var(--fw-semibold);
+}
+.feed-row--nested .feed-row__mark {
+  flex-basis: 26px;
+  border-radius: var(--radius-md);
+}
+.folder-row__toggle {
+  border-radius: var(--radius-md);
+}
+.app-shell--reader-open .article-header,
+/* clamp keeps a readable floor when the reader column is narrow. The previous
+   calc(100% - 56px) subtracted a fixed gutter first, so a ~430px column left
+   only ~18 CJK characters per line. */
+.app-shell--reader-open .article-content {
+  width: clamp(0px, calc(100% - 32px), 42em);
+}
+.app-shell--reader-open .article-header {
+  padding: var(--space-13) 0 var(--space-11);
+}
+.app-shell--reader-open .article-header__summary {
+  max-width: none;
+}
+.app-shell--reader-open .article-content {
+  padding-top: var(--space-14);
+}

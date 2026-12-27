@@ -10,6 +10,7 @@ import type {
   ResearchKind,
   ResearchPaper,
 } from "../../api/types"
+import { makePaper as paper } from "../../test/researchPaper"
 import { useReaderStore } from "../../store/reader"
 import { useToastStore } from "../../store/toast"
 import { Workbench, type WorkbenchProps } from "./Workbench"
@@ -54,48 +55,6 @@ vi.mock("../../api/client", async (importOriginal) => {
 })
 
 import * as api from "../../api/client"
-
-function paper(overrides: Partial<ResearchPaper> = {}): ResearchPaper {
-  return {
-    id: "r-1",
-    kind: "research",
-    position: 0,
-    title: "Growth Regression",
-    authors: ["Zhang San"],
-    keywords: [],
-    file_path: "",
-    next_action: "",
-    notes: "",
-    research_area: "",
-    status: "",
-    tag_ids: [],
-    target_journal: "",
-    stages: [{ name: "Empirics", done: false, children: [] }],
-    current_journal: "",
-    submission_date: "",
-    manuscript_id: "",
-    submission_count: 0,
-    target_level: "",
-    editor: "",
-    deadline: "",
-    history: [],
-    abstract: "",
-    journal: "",
-    language: "",
-    year: "",
-    volume: "",
-    issue: "",
-    pages: "",
-    doi: "",
-    citations: null,
-    citation_source: "",
-    citation_updated_at: "",
-    last_updated: "2026-09-01",
-    created_at: "",
-    updated_at: "",
-    ...overrides,
-  }
-}
 
 function quickTask(overrides: Partial<QuickTask> = {}): QuickTask {
   return {
@@ -431,7 +390,9 @@ describe("Workbench research tags", () => {
     goToTab(/Working papers/)
     // 迁移播种的旧名走既有 i18n 键（en: High → High），自定义名原样渲染。
     // 药丸自己带 ✕，读屏从「移除该标签: …」就能确认它挂在行上。
-    expect(await screen.findByRole("button", { name: "Remove this tag: Fieldwork" })).toBeInTheDocument()
+    expect(
+      await screen.findByRole("button", { name: "Remove this tag: Fieldwork" }),
+    ).toBeInTheDocument()
   })
 
   it("creates a tag through the API and assigns it to the paper", async () => {
@@ -507,7 +468,9 @@ describe("Workbench research tags", () => {
     fireEvent.change(input, { target: { value: "Duplicate" } })
     fireEvent.keyDown(input, { key: "Enter" })
     await waitFor(() =>
-      expect(useToastStore.getState().toasts.some((entry) => /create the tag/i.test(entry.message))).toBe(true),
+      expect(
+        useToastStore.getState().toasts.some((entry) => /create the tag/i.test(entry.message)),
+      ).toBe(true),
     )
     // 失败后输入现场保留，论文没有被指派任何标签。
     expect(screen.getByRole("textbox", { name: "New tag" })).toHaveValue("Duplicate")
@@ -562,9 +525,9 @@ describe("Workbench navigation", () => {
     ]
     renderWorkbench()
     goToCalendar()
-    const month = (
-      await screen.findByText("S001", { selector: ".wb-cal-event-code" })
-    ).closest(".wb-cal-grid") as HTMLElement
+    const month = (await screen.findByText("S001", { selector: ".wb-cal-event-code" })).closest(
+      ".wb-cal-grid",
+    ) as HTMLElement
     fireEvent.click(within(month).getByRole("button", { name: /Submitted One/ }))
     // The click switches to the submissions table and opens that row.
     expect(await screen.findByRole("button", { name: "Collapse details" })).toBeInTheDocument()
@@ -584,9 +547,9 @@ describe("Workbench navigation", () => {
     ]
     renderWorkbench()
     goToCalendar()
-    const month = (
-      await screen.findByText("R001", { selector: ".wb-cal-event-code" })
-    ).closest(".wb-cal-grid") as HTMLElement
+    const month = (await screen.findByText("R001", { selector: ".wb-cal-event-code" })).closest(
+      ".wb-cal-grid",
+    ) as HTMLElement
     const event = within(month).getByRole("button", { name: /Robustness Rewrite/ })
     expect(event.querySelector(".wb-cal-event-code")?.textContent).toBe("R001")
     fireEvent.click(event)
@@ -599,6 +562,39 @@ describe("Workbench navigation", () => {
 })
 
 describe("Next action → tasks", () => {
+  it("clears each pending button when overlapping task requests finish out of order", async () => {
+    papersByKind.research = [
+      paper({ id: "p-first", next_action: "Check tables", deadline: "2026/1/2" }),
+      paper({ id: "p-second", next_action: "Write results" }),
+    ]
+    function pendingTask() {
+      let resolve!: (task: QuickTask) => void
+      const promise = new Promise<QuickTask>((done) => {
+        resolve = done
+      })
+      return { resolve, promise }
+    }
+    const first = pendingTask()
+    const second = pendingTask()
+    vi.mocked(api.createQuickTask)
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise)
+    renderWorkbench()
+    goToTab(/Working papers/)
+    const buttons = await screen.findAllByRole("button", { name: "Add to tasks" })
+    expect(buttons).toHaveLength(2)
+    for (const button of buttons) fireEvent.click(button)
+    await waitFor(() => expect(api.createQuickTask).toHaveBeenCalledTimes(2))
+    expect(api.createQuickTask).toHaveBeenCalledWith(
+      expect.objectContaining({ paper_id: "p-first", due_date: "2026-01-02" }),
+    )
+    second.resolve(quickTask({ id: "q-second" }))
+    await waitFor(() => expect(buttons[1]).toBeEnabled())
+    expect(buttons[0]).toBeDisabled()
+    first.resolve(quickTask({ id: "q-first" }))
+    await waitFor(() => expect(buttons[0]).toBeEnabled())
+  })
+
   it("creates a paper-linked quick task with the next action and deadline", async () => {
     const due = new Date()
     due.setDate(due.getDate() + 5)
@@ -660,7 +656,13 @@ describe("Task focus and linked chip", () => {
       paper({ id: "r-linked", title: "Linked paper", next_action: "Run checks" }),
     ]
     vi.mocked(api.listQuickTasks).mockResolvedValue({
-      items: [quickTask({ paper_id: "r-linked", completed: true, completed_at: new Date().toISOString() })],
+      items: [
+        quickTask({
+          paper_id: "r-linked",
+          completed: true,
+          completed_at: new Date().toISOString(),
+        }),
+      ],
     })
     renderWorkbench()
     goToTab(/Working papers/)
@@ -687,8 +689,15 @@ describe("Task focus and linked chip", () => {
     expect(await screen.findByText("Run checks")).toBeInTheDocument()
     expect(useReaderStore.getState().workbenchModule).toBe("tasks")
     expect(api.createQuickTask).not.toHaveBeenCalled()
-    fireEvent.click(within(document.querySelector('[data-quick-task-id="q-linked"]') as HTMLElement).getByRole("button", { name: /Linked paper/ }))
-    await waitFor(() => expect(document.querySelector('[data-paper-id="r-linked"]')).toBeInTheDocument())
+    fireEvent.click(
+      within(document.querySelector('[data-quick-task-id="q-linked"]') as HTMLElement).getByRole(
+        "button",
+        { name: /Linked paper/ },
+      ),
+    )
+    await waitFor(() =>
+      expect(document.querySelector('[data-paper-id="r-linked"]')).toBeInTheDocument(),
+    )
   })
 })
 
@@ -755,9 +764,7 @@ describe("Workbench AI panel", () => {
 
   it("mounts as a sibling of the main column and takes the persisted width", async () => {
     const { container } = renderWorkbench(panelProps)
-    await waitFor(() =>
-      expect(container.querySelector(".wb-shell > .ai-workbench")).not.toBeNull(),
-    )
+    await waitFor(() => expect(container.querySelector(".wb-shell > .ai-workbench")).not.toBeNull())
     const shell = container.querySelector(".wb-shell") as HTMLElement
     const main = container.querySelector(".wb-main") as HTMLElement
     const panel = container.querySelector(".ai-workbench") as HTMLElement
@@ -859,7 +866,9 @@ describe("Workbench AI panel", () => {
     fireEvent.click(toggles[0]!)
     // The row's own state is private to the page component, so the shell reads it
     // back from the markup on the next frame — wait for that to land.
-    await waitFor(() => expect(contextLabel(container)).toContain("One paper only · Growth Regression"))
+    await waitFor(() =>
+      expect(contextLabel(container)).toContain("One paper only · Growth Regression"),
+    )
     expect((await ask("what is left here?")).paperIDs).toEqual(["r-1"])
 
     fireEvent.click(toggles[0]!)

@@ -164,10 +164,9 @@ func validateResearchPaper(paper domain.ResearchPaper) error {
 	return checkResearchHistory(paper.History)
 }
 
-func validateResearchPatch(patch domain.ResearchPaperPatch) error {
-	if patch.SubmissionCount != nil && *patch.SubmissionCount < 0 {
-		return &ResearchValidationError{Reason: "submission_count must not be negative"}
-	}
+// Keep the accepted text columns and their limits in one place. These
+// column names are code constants, never keys from a request body.
+func paperTextFields(patch domain.ResearchPaperPatch) []researchField {
 	fields := make([]researchField, 0, 22)
 	add := func(name string, value *string, limit int) {
 		if value != nil {
@@ -196,6 +195,13 @@ func validateResearchPatch(patch domain.ResearchPaperPatch) error {
 	add("pages", patch.Pages, researchTextLimit)
 	add("doi", patch.DOI, researchTextLimit)
 	add("citation_source", patch.CitationSource, researchTextLimit)
+	return fields
+}
+
+func validateResearchPatch(patch domain.ResearchPaperPatch, fields []researchField) error {
+	if patch.SubmissionCount != nil && *patch.SubmissionCount < 0 {
+		return &ResearchValidationError{Reason: "submission_count must not be negative"}
+	}
 	if err := checkResearchFields(fields); err != nil {
 		return err
 	}
@@ -443,7 +449,8 @@ func CreateResearchPaper(ctx context.Context, db *sql.DB, profileID string, pape
 
 // UpdateResearchPaper applies a patch and refreshes the last_updated stamp.
 func UpdateResearchPaper(ctx context.Context, db *sql.DB, profileID, id string, patch domain.ResearchPaperPatch) (domain.ResearchPaper, error) {
-	if err := validateResearchPatch(patch); err != nil {
+	fields := paperTextFields(patch)
+	if err := validateResearchPatch(patch, fields); err != nil {
 		return domain.ResearchPaper{}, err
 	}
 	now := time.Now().UTC()
@@ -453,8 +460,8 @@ func UpdateResearchPaper(ctx context.Context, db *sql.DB, profileID, id string, 
 		sets = append(sets, column+" = ?")
 		args = append(args, value)
 	}
-	if patch.Title != nil {
-		add("title", *patch.Title)
+	for _, field := range fields {
+		add(field.name, field.value)
 	}
 	if patch.Authors != nil {
 		add("authors_json", encodeStringSlice(*patch.Authors))
@@ -462,81 +469,18 @@ func UpdateResearchPaper(ctx context.Context, db *sql.DB, profileID, id string, 
 	if patch.Keywords != nil {
 		add("keywords_json", encodeStringSlice(*patch.Keywords))
 	}
-	if patch.FilePath != nil {
-		add("file_path", *patch.FilePath)
-	}
-	if patch.NextAction != nil {
-		add("next_action", *patch.NextAction)
-	}
-	if patch.Notes != nil {
-		add("notes", *patch.Notes)
-	}
-	if patch.ResearchArea != nil {
-		add("research_area", *patch.ResearchArea)
-	}
-	if patch.Status != nil {
-		add("status", *patch.Status)
-	}
-	if patch.TargetJournal != nil {
-		add("target_journal", *patch.TargetJournal)
-	}
 	if patch.Stages != nil {
 		add("stages_json", encodeStages(*patch.Stages))
-	}
-	if patch.CurrentJournal != nil {
-		add("current_journal", *patch.CurrentJournal)
-	}
-	if patch.SubmissionDate != nil {
-		add("submission_date", *patch.SubmissionDate)
-	}
-	if patch.ManuscriptID != nil {
-		add("manuscript_id", *patch.ManuscriptID)
 	}
 	if patch.SubmissionCount != nil {
 		add("submission_count", *patch.SubmissionCount)
 	}
-	if patch.TargetLevel != nil {
-		add("target_level", *patch.TargetLevel)
-	}
-	if patch.Editor != nil {
-		add("editor", *patch.Editor)
-	}
-	if patch.Deadline != nil {
-		add("deadline", *patch.Deadline)
-	}
 	if patch.History != nil {
 		add("history_json", encodeHistory(*patch.History))
-	}
-	if patch.Abstract != nil {
-		add("abstract", *patch.Abstract)
-	}
-	if patch.Journal != nil {
-		add("journal", *patch.Journal)
-	}
-	if patch.Language != nil {
-		add("language", *patch.Language)
-	}
-	if patch.Year != nil {
-		add("year", *patch.Year)
-	}
-	if patch.Volume != nil {
-		add("volume", *patch.Volume)
-	}
-	if patch.Issue != nil {
-		add("issue", *patch.Issue)
-	}
-	if patch.Pages != nil {
-		add("pages", *patch.Pages)
-	}
-	if patch.DOI != nil {
-		add("doi", *patch.DOI)
 	}
 	if patch.SetCitations {
 		add("citations", nullableIntValue(patch.Citations))
 		add("citation_updated_at", formatTime(now))
-	}
-	if patch.CitationSource != nil {
-		add("citation_source", *patch.CitationSource)
 	}
 
 	args = append(args, profileID, id)

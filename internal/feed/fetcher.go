@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/net/html/charset"
 )
@@ -74,7 +76,7 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string, validators Validator
 	}
 	target, _ := url.Parse(normalized)
 	if err := f.Policy.Validate(ctx, target); err != nil {
-		return FetchResult{}, &FetchError{Code: "blocked_address", Err: err}
+		return FetchResult{}, validationError(err)
 	}
 
 	transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -179,7 +181,29 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string, validators Validator
 	return result, nil
 }
 
+// Validation also resolves names. A DNS outage used to look like an explicit
+// local policy block, even though no address had been returned.
+func validationError(err error) *FetchError {
+	switch {
+	case errors.Is(err, ErrBlockedAddress):
+		return &FetchError{Code: "blocked_address", Err: err}
+	case errors.Is(err, ErrInvalidURL):
+		return &FetchError{Code: "invalid_url", Err: err}
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		return &FetchError{Code: "timeout", Temporary: true, Err: err}
+	default:
+		return &FetchError{Code: "network_error", Temporary: true, Err: err}
+	}
+}
+
 func decodeBody(body []byte, contentType string) ([]byte, error) {
+	// HTML sniffing defaults to Windows-1252 when the first kilobyte is
+	// ASCII. A UTF-8 XML/JSON feed often starts with a long ASCII header.
+	mimeType, params, _ := mime.ParseMediaType(contentType)
+	if params["charset"] == "" && (strings.HasSuffix(mimeType, "xml") || strings.HasSuffix(mimeType, "json") ||
+		bytes.HasPrefix(bytes.TrimSpace(body), []byte("<?xml"))) && utf8.Valid(body) {
+		return body, nil
+	}
 	reader, err := charset.NewReader(bytes.NewReader(body), contentType)
 	if err != nil {
 		return nil, err

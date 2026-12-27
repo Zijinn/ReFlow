@@ -192,6 +192,18 @@ export interface Feed {
 }
 
 export interface Subscription {
+  latest_published_at?: string | null
+  primary_published_at?: string | null
+  next_check_at?: string | null
+  supplement?: {
+    provider: "crossref" | "wiley" | "qiushi"
+    existing_feed_id?: string
+    enabled: boolean
+    active: boolean
+    last_checked_at: string | null
+    last_success_at: string | null
+    last_error: string | null
+  }
   id: string
   feed_id: string
   folder_id: string | null
@@ -258,6 +270,7 @@ export interface EntryState {
 }
 
 export interface Entry {
+  guid?: string
   id: string
   feed_id: string
   feed_title: string
@@ -432,9 +445,9 @@ export type LibraryScope =
   | { kind: "literature"; title: "Literature" }
   | { kind: "saved"; title: "Saved" }
   | { kind: "all"; title: "All feeds" }
-  | { kind: "feed"; id: string; title: string }
-  | { kind: "folder"; id: string; title: string }
-  | { kind: "tag"; id: string; title: string }
+  | { kind: "feed"; id: string; title: string; state?: "unread" | "starred" }
+  | { kind: "folder"; id: string; title: string; state?: "unread" | "starred" }
+  | { kind: "tag"; id: string; title: string; state?: "unread" | "starred" }
   | { kind: "filter"; id: string; title: string; query: Record<string, unknown> }
 
 /* ── 长任务（个人工作台的第二个模块）─────────────────────────────────────

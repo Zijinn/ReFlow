@@ -554,3 +554,26 @@ func TestFillMetadataRunsSynchronouslyThroughFakeProvider(t *testing.T) {
 		t.Fatalf("unknown profile: %v", err)
 	}
 }
+
+func TestChatIDsKeepFirstOccurrenceBeforeCap(t *testing.T) {
+	got := chatIDs([]string{"", "p1", " p1 ", "p2", "p3"}, 2)
+	if len(got) != 2 || got[0] != "p1" || got[1] != "p2" {
+		t.Fatalf("chat source ids %v", got)
+	}
+}
+
+func TestChatTargetRequiresMatchingProfileAndContext(t *testing.T) {
+	entry, profile := "article", "local"
+	session := domain.AIChatSession{AIProfileID: &profile, EntryID: &entry}
+	if !matchesChatTarget(session, profile, entry) || matchesChatTarget(session, profile, "") || matchesChatTarget(session, "other", entry) {
+		t.Fatal("wrong article binding")
+	}
+	session.EntryID = nil
+	if !matchesChatTarget(session, profile, "") || matchesChatTarget(session, profile, entry) {
+		t.Fatal("wrong library binding")
+	}
+	session.AIProfileID = nil
+	if matchesChatTarget(session, profile, "") {
+		t.Fatal("unbound profile must not match")
+	}
+}

@@ -215,6 +215,7 @@ func (s *Server) updateFeed(w http.ResponseWriter, r *http.Request) {
 		RefreshPolicy          json.RawMessage `json:"refresh_policy"`
 		RefreshIntervalMinutes json.RawMessage `json:"refresh_interval_minutes"`
 		HideFromTimeline       json.RawMessage `json:"hide_from_timeline"`
+		SupplementEnabled      json.RawMessage `json:"supplement_enabled"`
 		Position               json.RawMessage `json:"position"`
 	}
 	if err := decodeJSON(w, r, &request); err != nil {
@@ -270,10 +271,19 @@ func (s *Server) updateFeed(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, http.StatusBadRequest, "invalid_position", "Invalid position", "Position must be a non-negative integer.")
 		return
 	}
+	supplement, err := optionalBool(request.SupplementEnabled)
+	if err != nil || string(request.SupplementEnabled) == "null" {
+		writeProblem(w, r, http.StatusBadRequest, "invalid_supplement", "Invalid journal supplement", "Choose true or false.")
+		return
+	}
 	updated, err := storage.UpdateSubscription(r.Context(), s.db, domain.DefaultProfileID, r.PathValue("feedID"), domain.SubscriptionPatch{
-		SetFolderID: setFolder, FolderID: folderID, SetTitleOverride: setTitle, TitleOverride: titleOverride,
+		SupplementEnabled: supplement, SetFolderID: setFolder, FolderID: folderID, SetTitleOverride: setTitle, TitleOverride: titleOverride,
 		ViewMode: viewMode, RefreshPolicy: refreshPolicy, RefreshIntervalMinutes: refreshInterval, HideFromTimeline: hideFromTimeline, Position: position,
 	})
+	if errors.Is(err, storage.ErrSupplementUnavailable) {
+		writeProblem(w, r, http.StatusBadRequest, "unsupported_supplement", "Unavailable journal supplement", err.Error())
+		return
+	}
 	if err != nil {
 		s.storageError(w, r, err)
 		return

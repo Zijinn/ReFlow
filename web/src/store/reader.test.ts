@@ -102,3 +102,50 @@ describe("workbench column widths", () => {
     useReaderStore.setState({ workbenchColumnWidths: restore })
   })
 })
+
+describe("reader preferences from earlier versions", () => {
+  it("opens the dashboard even when legacy reader preferences omit workbench fields", async () => {
+    const { migrate, merge } = useReaderStore.persist.getOptions()
+    const current = useReaderStore.getInitialState()
+    const saved = await migrate!({ locale: "en-US", theme: "dark" }, 0)
+    const result = merge!(saved, current)
+    expect(result).toMatchObject({
+      locale: "en-US",
+      theme: "dark",
+      sidebarDensity: "comfortable",
+      workbenchModule: "research",
+      workbenchTab: "dashboard",
+      taskView: "quick",
+      expandedWorkbenchModules: { research: true, calendar: false, tasks: false },
+    })
+  })
+
+  it("replaces unknown routes, retains valid tabs and merges partially saved navigation", () => {
+    const { merge } = useReaderStore.persist.getOptions()
+    const current = useReaderStore.getInitialState()
+    const invalid = merge!(
+      { workbenchModule: "absent", workbenchTab: "calendar", taskView: "bad" },
+      current,
+    )
+    expect(invalid).toMatchObject({
+      workbenchModule: "research",
+      workbenchTab: "dashboard",
+      taskView: "quick",
+    })
+    const partial = merge!(
+      {
+        workbenchModule: "calendar",
+        workbenchTab: "submitted",
+        taskView: "long",
+        expandedWorkbenchModules: { tasks: true },
+      },
+      current,
+    )
+    expect(partial).toMatchObject({
+      workbenchModule: "calendar",
+      workbenchTab: "submitted",
+      taskView: "long",
+      expandedWorkbenchModules: { calendar: false, tasks: true, research: true },
+    })
+  })
+})

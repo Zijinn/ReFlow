@@ -1,0 +1,599 @@
+:root {
+  color-scheme: light dark;
+  font-family: var(--font-ui);
+  font-optical-sizing: auto;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  /* CJK faces sit immediately after the Latin faces so Chinese never falls
+     through to a generic family. Without them, --font-reader resolved Chinese
+     to the system serif (Songti SC on macOS), mixing two faces per line. */
+  --cjk-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC";
+  --cjk-serif: "Songti SC", "SimSun", "Noto Serif CJK SC";
+  --font-ui:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", var(--cjk-sans), sans-serif;
+  --font-reader: var(--font-ui);
+  --font-reader-serif: "Source Serif 4 Variable", Georgia, var(--cjk-serif), serif;
+  --accent: #477cf4;
+  --accent-strong: #285ecb;
+  --accent-fill: #3975eb;
+  --accent-soft: #eaf1ff;
+  /* 实心主色面（主按钮、阶段勾选泡、日历当天圆点）成套用这三个令牌：底是
+     --accent-strong、字是 --accent-soft。这两个令牌本身按"深面/浅面"成对定义，
+     浅色模式是深蓝+近白，深色模式自动翻成淡蓝+深墨，所以 7 个主色主题 × 明暗
+     两档实测 5.05–9.97:1，全部过正文级 AA。旧写法 --accent-fill + #fff 有
+     7/12 组只有 2.80–4.38:1（13px 半粗按正文算，需要 4.5:1）。
+     只在 :root 声明一次即可：值里的 var() 在 :root 上就地解析，
+     [data-theme] / [data-accent] 覆盖的是同一元素上的 --accent-*，会自动跟上。 */
+  --accent-solid: var(--accent-strong);
+  --accent-solid-hover: color-mix(in srgb, var(--accent-strong) 82%, var(--accent));
+  --accent-solid-ink: var(--accent-soft);
+  /* 文字级主色一律用 --accent-strong，--accent 只做描边与底色：前者在纸面上
+     浅色 5.76–9.79:1、深色 9.73:1 以上；后者浅纸最低 3.76–4.04:1
+     （warm-paper / forest / academic-blue），12px 就落到 AA 以下。 */
+  /* 画布是一块有色渐变（冷蓝在顶、暖桃沉底），不是一张白纸。
+     --canvas 必须留在"颜色"这一档：它同时被 color-mix() 当基色用（如
+     color-mix(…, var(--surface) 24%, var(--canvas))），换成渐变那几处会整条失效。
+     真正上屏的是 --canvas-wash，画一次、钉在视口上（background-attachment: fixed），
+     中间各栏改成透明/半透明，于是整窗是同一束渐变，磨砂卡片落在上面才有东西可采样。
+     渐变末端 #f8e6d5 是最亮的一档，浅档所有墨色都按最暗的 #cfe0f6 核过 AA。
+
+     画布可以换束（data-canvas：aurora/meadow/orchid/slate，见 8108 之后那节）。
+     每束都拆成 --canvas-wash-* / --canvas-glow-* 两组原语在这里定义，
+     --canvas-wash 只是指向"当前默认那一束"；深浅两档各有一套原语，
+     所以偏好面板里的色卡（拿 var(--canvas-wash-meadow) 上色）会跟着主题走。
+     换束时必须守两条实测下限，否则整站小字同时掉出 AA：
+     浅档最暗一标的相对亮度 ≥ rgb(207,224,246) 的 0.732（三级墨在画布顶端是 4.55:1），
+     深档每一标都 ≤ 现在 #22190f 的 0.0087 一带——深档每上一级高程都是叠白，
+     画布一亮控件面就跟着亮，11px 的三级墨最先撑不住。 */
+  --canvas: #fff;
+  --canvas-wash-aurora: linear-gradient(163deg, #cfe0f6 0%, #e3eaf3 30%, #f2ece6 62%, #f8e6d5 100%);
+  --canvas-wash-meadow: linear-gradient(163deg, #cce5d1 0%, #e2eee0 32%, #eff0e0 64%, #f8efd6 100%);
+  --canvas-wash-orchid: linear-gradient(163deg, #e4def2 0%, #ece6f1 32%, #f4ecea 64%, #fbeee3 100%);
+  --canvas-wash-slate: linear-gradient(163deg, #d8dfe8 0%, #e5e8ec 32%, #ecebe8 64%, #f2efe9 100%);
+  /* 白光束锚点：34% / -8%。原来钉在 82% / -10%，那正是 1440×900 下停靠 AI 栏的落点——
+     束心把画布抬到 rgb(237,238,240)（b* 只剩 −1.2，等于灰），于是白控件叠白 sheet 的 ΔE 只有 1.38，
+     整栏读不出高程；P0 实测的 11 处"浅叠浅"有 4 处就落在这束里。
+     挪到 34% 后 AI 栏头部画布 rgb(233,235,238)：sheet 对画布 ΔE 3.98、控件对 sheet ΔE 3.31。
+     alpha 从 .72 降到 .5 是为了给左端留余量——按 18% 挪会把洗白转嫁给侧栏头（b* −9.3 → −7.4），
+     34% 时侧栏头 b* −7.8，且束在 x=1250 处已衰减到 0。四束锚点必须同步，色卡也共用这组原语。 */
+  --canvas-glow-aurora:
+    radial-gradient(120% 70% at 34% -8%, rgb(255 255 255 / 0.5) 0%, rgb(255 255 255 / 0) 60%),
+    radial-gradient(90% 60% at 8% 108%, rgb(255 208 168 / 0.45) 0%, rgb(255 208 168 / 0) 65%);
+  --canvas-glow-meadow:
+    radial-gradient(120% 70% at 34% -8%, rgb(255 255 255 / 0.5) 0%, rgb(255 255 255 / 0) 60%),
+    radial-gradient(90% 60% at 8% 108%, rgb(206 226 168 / 0.42) 0%, rgb(206 226 168 / 0) 65%);
+  --canvas-glow-orchid:
+    radial-gradient(120% 70% at 34% -8%, rgb(255 255 255 / 0.5) 0%, rgb(255 255 255 / 0) 60%),
+    radial-gradient(90% 60% at 8% 108%, rgb(236 196 214 / 0.42) 0%, rgb(236 196 214 / 0) 65%);
+  --canvas-glow-slate:
+    radial-gradient(120% 70% at 34% -8%, rgb(255 255 255 / 0.5) 0%, rgb(255 255 255 / 0) 60%),
+    radial-gradient(90% 60% at 8% 108%, rgb(210 216 224 / 0.4) 0%, rgb(210 216 224 / 0) 65%);
+  --canvas-wash: var(--canvas-wash-aurora);
+  --canvas-glow: var(--canvas-glow-aurora);
+  /* 自定义背景图这一层的蒙纱。照片不是装饰层的邻居，它就是画布本身：工作台里的
+     文字（实测 11px 的 .wb-code、12px 表头、13px 行标题）没有任何材质垫背，直接压在
+     画布上，所以画布的亮度地板必须由这一层守住。地板是量出来的，不是拍的：浅档白纱
+     压到 87% 时最坏情形（照片里一处纯黑）画布落在 rgb(222)，三级墨 #5f6268 4.54:1
+     刚过 AA；同一处只压 70% 就掉到 2.90:1，整张表直接不能读。
+     87% 因此是"安全线"，但不再是靠 max() 强制执行的下限。旧写法把三档全排在地板之上，
+     于是往"清楚"那一端调毫无反应——用户唯一能看见的结果就是"图片还是不够清晰"。现在
+     它是一根连续拉轴：用户可以拖到线以下换清晰度，代价由偏好面板就地写明。
+     --canvas-photo-veil 由偏好面板写在 <html> 内联样式上，区间收口在 JS（lib/canvas）。
+     两档写法：先算浓度再喂给 color-mix，百分比位置直接写 max() 在老 WebKit 上
+     会整条声明作废，画布连图带纱一起消失。 */
+  --canvas-photo-veil: 91%;
+  --canvas-veil-tint: var(--surface-raised);
+  /* 地板 = 拉轴下限，等于不设地板；变量必须留着，因为"减少透明度"那一档要把它顶到
+     96%。max() 也留着：它是 CSS 侧唯一的兜底，防止有人手改内联样式写出比下限还低的值。 */
+  --canvas-photo-veil-floor: 0%;
+  --canvas-photo-veil-strength: max(var(--canvas-photo-veil), var(--canvas-photo-veil-floor));
+  --canvas-photo-veil-color: color-mix(
+    in srgb,
+    var(--canvas-veil-tint) var(--canvas-photo-veil-strength),
+    transparent
+  );
+  --sheet-glass: rgb(255 255 255 / 0.55);
+  --sheet-edge: rgb(255 255 255 / 0.62);
+  /* 阶梯的高层两档要带色相，不能只靠 alpha。纯叠白在浅档画布上量不出差别：
+     画布本来就被光束抬到 rgb(233~237)，控件 .78 压 sheet .55 的 ΔE*ab 最小 0.73、中位 1.52，
+     而刚阈是 2.3——"同一张纸"因此名存实亡（P0 实测 11 处浅叠浅）。
+     改法是给上层掺 --accent 色相，alpha 一个都不动：card 4%、control 6%，
+     重测 ΔE 最小 1.55、中位 4.70，阶梯重新可读。掺白进 rgba 走预乘，alpha 会自己涨：
+     .70 → 0.712、.78 → 0.793，sheet .55 < field .62 < card .712 < control .793 的次序不变。
+     浅档最上层只到 .793，画布仍有 20.7% 透出，色相不会把纸烧白。 */
+  --card-glass: color-mix(in srgb, var(--accent) 4%, rgb(255 255 255 / 0.7));
+  --glass-blur-lg: blur(28px) saturate(180%);
+  --glass-blur-sm: blur(16px) saturate(160%);
+  --surface: #f5f6f8;
+  --surface-raised: #fff;
+  --surface-muted: #eceff3;
+  --glass-sidebar: rgb(255 255 255 / 0.5);
+  --glass-toolbar: rgb(255 255 255 / 0.55);
+  --glass-panel: rgb(255 255 255 / 0.7);
+  --glass-border: rgb(255 255 255 / 0.62);
+  --glass-shadow: 0 18px 40px rgb(38 54 82 / 0.1), 0 2px 8px rgb(38 54 82 / 0.05);
+  --text: #18191c;
+  /* 灰阶按"承载信息的文字必须在真实纸面上过 AA"来定。画布上色之后这句话的
+     分母变了：最暗的一档不再是 #fff，而是渐变顶端那块冷蓝 rgb(207,224,246)。
+     按那块最坏情况重测（浅档）：text 13.4 / secondary 5.39 / tertiary 4.55 /
+     faint 3.15。前三档仍能承担 11–13px 小字；faint 过不了正文级 4.5:1，
+     所以和原来一样只给非文本图形用——拖拽把手、▾ ▸ › 箭头、"—"占位符、滚动条
+     与装饰圆点（WCAG 1.4.11 对图形要求 ≥3:1，#787b82 在两块画布上实测 3.15/3.34）。
+     tertiary 从 #6b6e75 压到 #5f6268：前者在画布顶端只有 3.80:1，等于全站小字
+     在有色画布上集体不合规；后者在白纸上还有 6.12:1，不会因为加深而发闷。 */
+  --text-secondary: #54575e;
+  --text-tertiary: #5f6268;
+  --text-faint: #787b82;
+  --border: #14161a17;
+  --border-strong: #14161a2e;
+  /* 悬停/按压填充：Apple 用半透明系统灰，不用不透明的 --surface-muted，也不是
+     color-mix(--surface-raised N%, transparent)。后者在白卡片上等于自己盖自己——
+     实测侧栏行的悬停亮度差 Δlum = 0.0000、对比 1.000，也就是完全没有反馈。
+     灰阶填充永远只是"多蒙了一层灰"，压在任意静置底色上都能显形。 */
+  --fill-hover: rgb(120 120 128 / 0.09);
+  --fill-pressed: rgb(120 120 128 / 0.17);
+  /* 滚动条滑块。静止档根本不上色（内嵌那一族靠 ::-webkit-scrollbar-thumb 的透明底，
+     只走标准属性的容器靠 scrollbar-color: transparent transparent），只有滚动那一刻由
+     [data-scrolling="true"] 换成这一档——状态由 lib/scroll-reveal.ts 写，停手 700ms 后
+     摘掉，机制见 .sr-only 之后"滚动条：内嵌外观 + 空闲隐藏"那一节。所以它不必像常驻
+     控件那样压够对比度：旧写法是常驻的 --text-faint 45%（白底上合成 #c2c4c7，1.75:1），
+     现在改成瞬时反馈，30% 合成 #d7d7da（1.43:1），浅 21 级，读起来是一道浅灰而不是一根
+     脏条；hover/拖动再提到 40%（#c9cacd），仍然比旧的常驻值浅。
+     scrollbar-color 是继承属性，所以挂在 .wb-content 上的透明档会传给工作台子树里那些
+     自己没写滚动条的容器（弹层菜单就是这么继承到"看不见"的）；笔记格不走这条路，它是
+     自己声明 scrollbar-width: none 把整条槽撤掉的，不依赖祖先。 */
+  --scroll-thumb: color-mix(in srgb, var(--text-faint) 30%, transparent);
+  --scroll-thumb-strong: color-mix(in srgb, var(--text-faint) 40%, transparent);
+  /* 内嵌档的两个几何量：10px 的槽里只画 4px 的胶囊，两侧各让出 3px 透明描边。
+     它们是尺寸不是配色，所以只有 :root 一档，深浅两档要分开的是上面那两枚颜色。 */
+  --scroll-slot: 10px;
+  --scroll-inset: 3px;
+  /* 键盘焦点环：全站只此一处配方。收敛前有三层纯淡底（3px/20%、3.5px/28%、2.5px/45%），
+     把合成后的环与它所在背景的非文字对比实测了一遍（336 个样本：浅色/深色 × 六套强调色
+     × 按钮/侧栏项/图标按钮/可编辑格/统计卡/搜索框/药丸），最坏只有 1.38:1——WCAG 1.4.11
+     对"识别组件与状态所必需的视觉信息"要求 ≥3:1，淡底根本担不起指示器，Tab 到哪儿其实
+     看不出来。改成分层：内圈 2px 实心 --accent-strong（最坏 5.76:1）负责"我在哪"，
+     外圈 3.5px 主色 18% 淡底负责苹果式柔光。总足迹仍是 3.5px，表格里不会顶到邻格。
+     实心层走 strong 档而不是 --accent：六套浅色调里 --accent 做描边最坏只有 3.76:1，
+     余量太薄；偏好开关的 outline 早就在用更深的那一档了。 */
+  --focus-ring: 0 0 0 2px var(--accent-strong), 0 0 0 3.5px color-mix(in srgb, var(--accent) 18%, transparent);
+  /* 整行/整卡这类"大块的焦点"用内描边而不是外扩环：外扩会盖住邻行的边缘，
+     列表里看不出焦点在哪一行。颜色仍取同一档，两种形状是同一语义。 */
+  --focus-ring-inset: inset 0 0 0 2px var(--accent-strong);
+  /* 鬓发线环：0.5px 的贴边描边，只用于给淡底药丸定形。原来两处写死
+     rgb(20 22 26 / 0.05)——深色主题下近黑色 5% 压在深面上等于没有，环直接消失。
+     和 --wb-chrome-ring 一样按主题各给一档。 */
+  --ring-hairline: inset 0 0 0 0.5px rgb(20 22 26 / 0.05);
+  /* 状态色和主色同一分工：不带后缀的用于底色/描边/圆点，-strong 用于承载信息的
+     文字。原因实测过：--danger #c43f37 做文字压在自己 12% 淡底 + 壳层灰蓝上只有
+     3.76:1，--warning #b56b14 做文字在白底就只有 4.14:1，正文级 AA 都不过。
+     余量要按六套强调色 × 浅深两主题的最坏组合算，不是按默认主题算：琥珀字色压在
+     --accent-soft（靛蓝档 #ebeaff）＋ 12% 警示淡底上实测只有 4.54:1，压到 #844a08
+     后最坏一档 5.13，四套危险/警示面全部 ≥4.8。 */
+  --danger: #c43f37;
+  --danger-strong: #ae2f28;
+  --article-unread: #2268cc;
+  --article-star: #b26a00;
+  --warning: #9c5810;
+  --warning-strong: #844a08;
+  /* 实心危险/警示面和 --accent-solid 同一套规则：字与底成对派生，
+     深色下"淡面 + 深墨"、浅色下"深面 + 近白墨"，不必逐处手调。 */
+  --danger-solid: var(--danger);
+  --danger-solid-ink: #f7fbfa;
+  --warning-solid: var(--warning);
+  --warning-solid-ink: #fff;
+  /* 分段器选中态一份配方，五处共用。深色档不能直接沿用 --surface-raised 当胶囊：
+     它 (#0f1012) 比轨道 --surface-muted (#17181b) 还暗，浮起的选中块会看起来是个洞。
+     玻璃轨道是"比它坐的壳层更透、并且带主色相"的凹槽。这里必须掺色相而不是减白就够：
+     42% 白压在纯白侧栏上合成 #fff —— 一点 ΔE 都没有，压在浅档画布上距壳层也只有 1.4，
+     低于 2.3 的刚阈，于是"轨道"这一级在实测里根本不存在（P0 的 .42 on .55 那处）。
+     掺 8% --accent 后合成 rgb(240,250,255)，对纯白壳 ΔE 3.05、对 AI 栏壳层 3.98，
+     三级墨在槽内 5.3:1、--accent-strong 5.1:1，都还在 AA 之上。
+     凹陷投影换成冷调（38 54 82 是画布顶端的蓝），黑影压在蓝画布上会发紫；
+     外描边退到 --segment-track-edge，实心 1px 边框会把玻璃盒子的边画死。 */
+  --segment-track: color-mix(in srgb, var(--accent) 8%, rgb(255 255 255 / 0.42));
+  --segment-track-edge: rgb(255 255 255 / 0.55);
+  --segment-track-inset:
+    inset 0 1px 2px rgb(20 22 26 / 0.07),
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.62),
+    inset 0 -1px 0 rgb(255 255 255 / 0.55);
+  --segment-pill: var(--surface-raised);
+  --segment-pill-ink: var(--accent-strong);
+  /* 胶囊靠两层投影浮起来：1px 接触影定边、8px 环境影给高度，最后一档主色细环
+     把选中态从"白块"升级成"带主色的胶囊"。浅档不加内圈接光——白胶囊上再蒙
+     一层白等于没有，那一层只在深档的深面上有用。 */
+  --segment-pill-shadow:
+    0 1px 2px rgb(20 22 26 / 0.12),
+    0 3px 8px rgb(20 22 26 / 0.07),
+    0 0 0 1px color-mix(in srgb, var(--accent) 10%, transparent);
+  /* 轨道 hover 是"更深"而不是更白：画布有色之后，透过去的画布越多就越凹，
+     所以加深＝减白，和原来加灰的方向等价。色相份额跟静置档保持 8%，
+     否则 hover 会同时改深度和改颜色，读起来像换了个控件。 */
+  --segment-track-hover: color-mix(in srgb, var(--accent) 8%, rgb(255 255 255 / 0.34));
+  /* 输入面（.text-input / .wb-search / .wb-email-input）：画布有色之后，
+     "井"就是让画布多透一点过来的白——62% 白，比它所在的 55% 白壳层更实、又比
+     78% 的控件面更虚，于是"壳层 < 输入面 < 控件"三级在同一个色相里排好。
+     中性灰彻底退出：白画布时代灰是唯一的凹陷表达，有色画布上它只会读成脏。
+     凹陷投影换成冷调（38 54 82 是画布顶端的蓝），黑影压在蓝画布上会发紫。 */
+  --field-glass: rgb(255 255 255 / 0.62);
+  --field-glass-edge: rgb(255 255 255 / 0.66);
+  /* 凹陷投影换成冷调（38 54 82 是画布顶端的蓝），黑影压在蓝画布上会发紫。
+     再加一层极淡的外接触影：白面在有色画布上靠"透得多"就是井，但设置面板那种
+     70% 白的实心卡片上，62% 白合成出来比卡片还亮两三级，透明这一维直接失效，
+     弱白鬓发边也会在白底上彻底消失——那一档里唯一还能画出边界的是接触影。 */
+  --field-glass-inset:
+    inset 0 1px 2px rgb(38 54 82 / 0.07),
+    0 1px 2px rgb(38 54 82 / 0.06);
+  /* 悬停不涂灰（同凸面的理由），只把接光边提亮一档：字段是"等你打字"的地方，
+     回应应当是边界变清楚，而不是面变暗。 */
+  --field-glass-hover-edge: rgb(255 255 255 / 0.9);
+  /* 凸面玻璃（按钮/下拉/视图卡）与上面的凹面轨道是同一套材质的两面：
+     轨道/输入用 --segment-track*（上缘凹陷），控件用这组（发丝边 + 接触影 + 环境影）。
+     浅档的面是白的，不是灰蒙：侧栏和正文都是纯白 #fff，9% 系统灰落在白面上合成
+     #f3f3f4，读起来是"禁用"而不是"浮起"。macOS/iOS 在白画布上的按钮本来就是白面，
+     层级靠一条比画布深的发丝边加接触影撑起来，而不是靠把面涂灰。
+     实测：压在纯白侧栏上就是 #fff，发丝边合成 #d5d5d6；设置面板是 67% 白 + 30px
+     模糊，合成 #f3f4f5，白控件落上去 #fefefe，差 11 级，不靠灰也能分界。
+     一级墨 #18191c 在静置/悬停/按压三档 17.4 / 16.4 / 15.4:1，全部远超 AA。
+     上缘那道白接光在白的静置面上等于没有，它服务的是悬停/按压：那时灰蒙把面压暗，
+     接光才显出厚度；下缘暗线是凸面的底边，白底白面时全靠它和发丝边分界。
+     带色相不等于涂灰：面/边掺 6%/12% --accent（灰蒙的 ΔE 是零色相，这条不是），
+     重测一级墨 17.4→15.12、二级 #5f6268 系 6.36→6.22、三级 5.38→5.26、
+     --accent-strong 对面 5.76→5.08:1，非文本仍 ≥4.5。底边与接触影随之各加深一档
+     （5%→7%、9%→11%），否则色相一上来原来的发丝边就追不上面。 */
+  --control-glass: color-mix(in srgb, var(--accent) 6%, rgb(255 255 255 / 0.78));
+  --control-glass-edge: color-mix(in srgb, var(--accent) 12%, rgb(255 255 255 / 0.62));
+  --control-glass-inset:
+    inset 0 1px 0 rgb(255 255 255 / 0.9),
+    inset 0 -1px 0 rgb(38 54 82 / 0.07);
+  --control-glass-shadow:
+    var(--control-glass-inset),
+    0 1px 2px rgb(38 54 82 / 0.11),
+    0 8px 20px rgb(38 54 82 / 0.1);
+  /* 密集排布（表格行、状态药丸）只留接触影：一行七八颗控件各拖一层环境影，
+     整表会糊成一片灰，行高也会被读成变高。 */
+  --control-glass-shadow-quiet:
+    var(--control-glass-inset),
+    0 1px 1.5px rgb(38 54 82 / 0.08);
+  /* 按下一档：把控件按进纸里，只给 1px 内投影 + 一圈内发丝边，不提变换、不改尺寸。
+     这条替换的是静置那一叠 lifted 阴影——按下去就是"沉进纸面"，两层同时留会打架。
+     深色档用黑基（见 data-theme="dark"），浅色的 38 54 82 在带色相的面上读作 12% 凹陷。 */
+  --press-inset:
+    inset 0 1px 2px rgb(38 54 82 / 0.12),
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.55);
+  /* 下拉箭头自绘：原生 select 的箭头由操作系统画，浅档是灰三角、深档翻黑，
+     还会连带把整个控件画成系统控件的样子，把阶梯材质一起抹掉。
+     改成 appearance:none + 背景图层，深浅各一份（url() 里不能写 var()，只能内联颜色，
+     与 9149 那颗图标同一写法）。墨色取三级灰：#5f6268 压在带色相的控件面上 5.2:1，
+     过非文本 3:1 线还有余量；深色档 #9aa0ad 压在深色面上 4.4:1。 */
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.6 4.6 6 8l3.4-3.4' fill='none' stroke='%235f6268' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  /* 列表行选中底：侧栏三类行（文件夹/订阅/移动抽屉）此前各写各的
+     color-mix(accent-soft …)，四份配方叠在层叠里互相顶。收成一份，
+     悬停要重述底色时也只有一处真相。 */
+  --row-selected: color-mix(in srgb, var(--accent-soft) 68%, var(--surface-raised));
+  --shadow-panel: 0 14px 34px rgb(20 22 26 / 0.12);
+  --radius-panel: 8px;
+  --radius-control: 6px;
+  --sidebar-width: 232px;
+  --timeline-width: 424px;
+  --mobile-nav-height: 62px;
+/* ── Design tokens (primitives → semantic) ─────────────────────────────
+   Inserted into :root by scripts/apply-design-tokens.py after the audit
+   consolidated 21 radius values, 31 font sizes, 16 font weights, 21 raw
+   z-index layers and ~25 spacing values found in this file. */
+
+  /* radius — 5 steps + full */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+  --radius-full: 9999px;
+
+  /* typography scale (base 13px, dense-app ramp) */
+  --text-3xs: 9px;
+  --text-2xs: 10px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 18px;
+  --text-2xl: 21px;
+  --text-3xl: 26px;
+  --text-4xl: 32px;
+  /* Manrope variable-font leftovers (520-760) snap to the integer steps
+     the system UI stack actually renders. */
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+
+  /* leading — 行距按 role 命名，不按元素：同一档文字在任何视图里都一样高。
+     收敛前实测同一批元素上并存 1 / 1.05 / 1.1 / 1.15 / 1.2 / 1.45 / 1.5 / 1.55 /
+     1.6 / 1.7 / 1.75 和四处 line-height:normal（21-26px 的标题与大数字在裸奔，
+     CJK 下 normal≈1.4-1.5，比正文还松）。行高与字号成反比是排版常识：越大越紧，
+     但中文标题不吃 1.0 这一档——换行时会贴脸，所以 display 停在 1.2。
+     metric 只给"单个数字坐自己一个框里"的场合（没有下行空间的需求）；
+     solid 给图标控件：行框必须等于字号，否则字形把控件顶高。
+     ui 同时是 body 的默认值——一份标尺如果有角色没被它覆盖，那些角色就会去继承
+     初值 normal，而 normal 由字体度量决定、不受设计管，所以"谁都没写"其实是
+     "写错了没人知道"。默认值挂在 body 上，大字号角色各自显式换档。 */
+  --leading-display: 1.2;
+  --leading-ui: 1.45;
+  --leading-prose: 1.7;
+  --leading-metric: 1.05;
+  --leading-solid: 1;
+  /* reader 是整份标尺里唯一"默认值可被用户改"的一档：阅读面正文的字号与行距由
+     ReaderPane 的外观滑杆通过 --reader-content-* 注入，这里只定它的默认。1.8 不是
+     口味：中文正文 19px 时 1.7 以下长段落开始串行，2.0 以上行间的黏性消失、扫读
+     变慢。它和 prose 分成两档，是因为 prose 服务"界面里的一段话"（AI 摘要、对话框），
+     读完即走；reader 服务"要读十分钟的文章"。 */
+  --leading-reader: 1.8;
+
+  /* tracking — 字距是字号的函数，不是风格偏好：字越大，字母之间的相对空隙读起来越宽，
+     所以负字距必须随字号增长；反过来 11-12px 的小标签要略微放宽才看得清。
+     收敛前同一批元素上并存 -0.005 / -0.01 / -0.015 / -0.02 / 0.01 / 0.02 六个值，
+     且分档和字号并不对应——21px 的计数（.wb-status-item strong）吃 -0.01em，
+     而它的 21px 同伴在别处吃 -0.015em；16px 的引用数吃 -0.01em，比 16px 的标题还紧。
+     其中四档按字号区间固定：micro 给 14-16px 的 UI 标题，metric 给 21-26px 的大数字与
+     拉丁副标题，display 给 ≥30px 的页面主标题，label 给 11-12px 的眉标/小标签。
+     负值只给拉丁文和数字：中文吃负字距会字缝发紧，所以 metric/display 两档的标题类
+     用法一律写在 :lang(en) 下。micro 是唯一例外——14-16px 上它是 0.07-0.08px/字，
+     低于中文的可辨阈值，写与不写在表里没有区别，就不必为它增加一层语言分支。
+     title 是补 21px 那一档的缺口：21px 的标题在阅读器（.brand__name、设置面板 h2）
+     完全没写字距、在工作台（.wb-status-item strong、.wb-section-head > b）却吃 metric，
+     实测同一行的两个 21px 一个 normal 一个 -0.315px。-0.01em 在 21px 上是 -0.21px，
+     正好落在 micro(-0.005) 与 metric(-0.015) 之间，两栏从此共用一份定义。 */
+  --tracking-micro: -0.005em;
+  --tracking-title: -0.01em;
+  --tracking-metric: -0.015em;
+  --tracking-display: -0.02em;
+  --tracking-label: 0.02em;
+  /* 宽字距两档只在拉丁全大写/机器可读串上成立，所以不需要 :lang 分支——挂它们的元素
+     本来就是 DOI、日期、全大写英文。eyebrow 给 9-11px 全大写眉标：散体转大写后字母
+     彼此形状太接近，不放到 0.1em 就糊成一条灰带，读不出边界。meta 给 DOI 与分组标签：
+     0.04em 让标识串和周围的自然语言在视觉上分行，扫读时能一眼跳过它。 */
+  --tracking-eyebrow: 0.1em;
+  --tracking-meta: 0.04em;
+
+  /* spacing — 4px grid, snapped from the observed 1–34px mass */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 10px;
+  --space-6: 12px;
+  --space-7: 14px;
+  --space-8: 16px;
+  --space-9: 20px;
+  --space-10: 24px;
+  --space-11: 28px;
+  --space-12: 32px;
+  --space-13: 40px;
+  --space-14: 48px;
+  --space-15: 64px;
+  --space-16: 96px;
+
+  /* elevation — resting surfaces carry a 1px border, no shadow;
+     raised = hover/floating panels; overlay = modals, menus, toasts */
+  --elev-flat: none;
+  --elev-raised: 0 2px 8px rgb(25 35 55 / 0.06), 0 1px 2px rgb(25 35 55 / 0.04);
+  --elev-overlay: 0 14px 34px rgb(20 22 26 / 0.12);
+  --elev-glass: 0 20px 60px rgb(25 35 55 / 0.14), 0 2px 8px rgb(25 35 55 / 0.05);
+
+  /* motion
+     三档时长就是全站唯一的时长标尺：fast 给指针反馈（hover/press 的颜色与位移，
+     必须跟手），base 给状态切换与浮层入场，slow 只给大面（空态、视图转场）。
+     曲线只有一条——--ease 是重起慢停的减速曲线，入场和交互都用它，
+     这样同一类动作在任何视图里的节奏都相同（实测收敛前有 100/120/140/160/180ms 五档）。 */
+  --dur-fast: 100ms;
+  --dur-base: 180ms;
+  --dur-slow: 260ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  /* 按压缩放量全站只此一档：实测此前有 0.985 / 0.97 / 0.93 三种，同一个"按下"
+     在不同控件上手感差一个量级。行内、表格里的控件不用它（见 transform: none）。 */
+  --press-scale: 0.985;
+
+  /* stacking
+     var() 替换发生在 token 层，不能往后面接数字：`z-index: var(--z-raised)0`
+     不会得到 30，而是整条声明在 computed-value 阶段失效、退化成 auto。要偏移就
+     写 calc()。批量 codemod 之后务必用 getComputedStyle 复核一层。 */
+  --z-raised: 3;
+  --z-sticky: 8;
+  --z-overlay: 30;
+  --z-panel: 74;
+  --z-modal: 81;
+  --z-popover: 96;
+  --z-toast: 120;
+
+  /* 状态色相：语义色，故意不跟随 data-accent——总览卡的阶段色必须和表内药丸
+     同色，否则一屏里会出现两种蓝。强调色只留给交互（选中、焦点、进度条）。
+     每个色相三层：本体（图形/淡底）、浅底文字 -ink、深底文字（见下面深色档）。
+     -ink 不是本体变暗那么简单：黄色系掉对比度最快，所以逐色手挑，
+     保证药丸文字在淡底上至少 4.5:1。而且余量要按最重的按压底算（tint+9%），
+     不是按静置底算——青绿原来取 700 级 #0f766e，静置 4.75 过关，一按到 18%
+     就掉到 4.47/4.25，故降到 800 级。
+     这一族挂在 :root 而不是 .wb-shell：偏好设置里的"标签颜色"色块、日历芯片、
+     阅读器里的标签都要读同一份色板。原来挂在 .wb-shell 上时，弹层在树外读不到，
+     `--wb-badge-hue: var(--wb-hue-red)` 变成无效替换，整条 background 失效——
+     实测设置里的八颗色块全是不存在的"透明圆点"，用户根本挑不了颜色。 */
+  --wb-hue-blue: #3b82f6;
+  --wb-hue-green: #16a34a;
+  --wb-hue-teal: #0d9488;
+  --wb-hue-amber: #d97706;
+  --wb-hue-orange: #ea580c;
+  --wb-hue-violet: #7c3aed;
+  --wb-hue-red: #dc2626;
+  --wb-hue-gray: #787880;
+  --wb-hue-blue-ink: #1d4ed8;
+  --wb-hue-green-ink: #166534;
+  --wb-hue-teal-ink: #115e59;
+  --wb-hue-amber-ink: #92400e;
+  --wb-hue-orange-ink: #9a3412;
+  --wb-hue-violet-ink: #6d28d9;
+  --wb-hue-red-ink: #b91c1c;
+  --wb-hue-gray-ink: #55555c;
+  /* 危险控件专用的一档红墨：删除键可能坐在裸纸面上（行内图标按钮），也可能坐在
+     accent 9% 的作者药丸上，同一片 18% 红蒙在后者上会把 12px 字压到 4.33:1。
+     底不能按上下文改浓度（那会让"按下删除"在两个地方深浅不一样），所以加深墨。 */
+  --wb-hue-red-ink-strong: #991b1b;
+
+/* ── End design tokens */
+}
+
+
+:root[data-theme="dark"] {
+  --accent: #65a4ff;
+  --accent-strong: #8bbcff;
+  --accent-fill: #3478f6;
+  --accent-soft: #17243d;
+  /* 深档的实心主色面本身已经是淡面，hover 只能继续往白提；浅档那套是
+     往 --accent 提亮，两者方向相反，所以只有这个派生值需要按主题重写。 */
+  --accent-solid-hover: color-mix(in srgb, var(--accent-strong) 86%, #fff);
+  --canvas: #0d0e10;
+  /* 深档的画布是同一束渐变的夜版：冷蓝只留在顶部一小段，往下沉到暖褐。
+     饱和度与明度整体比浅档再低一档，而且必须贴着旧的 #0d0e10 排：深档所有高程都靠
+     "叠白"表达（壳层 6% < 卡片 7.5% < 控件 9%），画布每亮 10 级，控件面就跟着亮
+     10 级，11px 的三级墨会被顶到 AA 以下——实测画布中段取 #171a20 时进度格内只有
+     4.10:1，压回 #101216 这档才有 4.8:1。夜色里同样的彩度还会显得脏，所以彩度也降。
+     这里只换原语：--canvas-wash 在浅档 :root 里就是 var(--canvas-wash-aurora)，
+     变量替换发生在取值时，所以四束夜版一声明，当前束自动跟着换成夜色，
+     data-canvas 的四条覆盖块因此深浅共用一条、不需要再写深档版本。 */
+  --canvas-wash-aurora: linear-gradient(163deg, #0f1a2f 0%, #101216 34%, #16130f 64%, #22190f 100%);
+  --canvas-wash-meadow: linear-gradient(163deg, #0c1a13 0%, #0f130f 34%, #13150c 64%, #191a0e 100%);
+  --canvas-wash-orchid: linear-gradient(163deg, #150f22 0%, #121017 34%, #180f18 64%, #1e1420 100%);
+  --canvas-wash-slate: linear-gradient(163deg, #12161d 0%, #101215 34%, #151316 64%, #1b191c 100%);
+  --canvas-glow-aurora:
+    radial-gradient(120% 70% at 82% -10%, rgb(140 180 255 / 0.16) 0%, rgb(140 180 255 / 0) 60%),
+    radial-gradient(90% 60% at 8% 108%, rgb(255 176 112 / 0.1) 0%, rgb(255 176 112 / 0) 65%);
+  --canvas-glow-meadow:
+    radial-gradient(120% 70% at 82% -10%, rgb(150 210 170 / 0.13) 0%, rgb(150 210 170 / 0) 60%),
+    radial-gradient(90% 60% at 8% 108%, rgb(200 220 140 / 0.08) 0%, rgb(200 220 140 / 0) 65%);
+  --canvas-glow-orchid:
+    radial-gradient(120% 70% at 82% -10%, rgb(180 160 240 / 0.14) 0%, rgb(180 160 240 / 0) 60%),
+    radial-gradient(90% 60% at 8% 108%, rgb(230 160 190 / 0.08) 0%, rgb(230 160 190 / 0) 65%);
+  --canvas-glow-slate:
+    radial-gradient(120% 70% at 82% -10%, rgb(160 180 210 / 0.12) 0%, rgb(160 180 210 / 0) 60%),
+    radial-gradient(90% 60% at 8% 108%, rgb(190 190 205 / 0.07) 0%, rgb(190 190 205 / 0) 65%);
+  /* 夜档的蒙纱是"压暗"而不是"提亮"：同一张照片，浅档怕的是黑斑，深档怕的是过曝的
+     白斑——白纱压在亮照片上等于把画布刷白，而这里每一级高程都是叠白，画布一亮控件
+     面跟着亮。所以深档的纱色取画布本色 #0d0e10，安全线 88%（最坏情形纯白像素落在
+     rgb(43)，三级墨 4.6:1；87% 只剩 4.46:1）。和浅档一样，这条线现在只是面板上的
+     提示阈值，不再顶住拉轴。 */
+  --canvas-veil-tint: var(--canvas);
+  --canvas-photo-veil-floor: 0%;
+  --sheet-glass: rgb(255 255 255 / 0.06);
+  --sheet-edge: rgb(255 255 255 / 0.1);
+  --card-glass: rgb(255 255 255 / 0.075);
+  --surface: #111215;
+  --surface-raised: #0f1012;
+  --surface-muted: #17181b;
+  --glass-sidebar: rgb(20 22 27 / 0.56);
+  --glass-toolbar: rgb(16 17 21 / 0.6);
+  --glass-panel: rgb(20 22 27 / 0.66);
+  --glass-border: rgb(255 255 255 / 0.11);
+  --glass-shadow: 0 18px 40px rgb(0 0 0 / 0.34), 0 2px 8px rgb(0 0 0 / 0.2);
+  --text: #f1f2f4;
+  /* 三级墨从 #8b8e96 提到 #90939b：有色画布把深档的高程整体往上推了约 10 级
+     （控件面 = 画布 + 9% 白），11px 小字压在 #22190f 那段的卡片上只剩 4.10:1。
+     提到这一档实测 4.8:1，和二级墨 #a3a6ad 仍差一档，不会糊成同一层字色。 */
+  --text-secondary: #a3a6ad;
+  --text-tertiary: #90939b;
+  --text-faint: #6f727a;
+  --border: #ffffff12;
+  --border-strong: #ffffff24;
+  /* 深底要更实的灰才压得住：沿用工作台导航已验证过的两档 */
+  --fill-hover: rgb(99 99 102 / 0.32);
+  --fill-pressed: rgb(99 99 102 / 0.46);
+  /* 深档的"浅"是叠白：0.26 白压在画布 #0d0e10 上合成 #4c4d4e（2.27:1），比旧的常驻档
+     --text-faint 45%（同一处 #393b40，1.72:1）明显更亮，但仍然只是薄霜一层，
+     不会读成一根亮条；hover/拖动提到 0.36（#0f1012 上合成 #656667）。 */
+  --scroll-thumb: rgb(255 255 255 / 0.26);
+  --scroll-thumb-strong: rgb(255 255 255 / 0.36);
+  /* 鬓发线在深色下必须换成白描边：:root 那档近黑 5% 压在深面上等于没有。
+     取与 --wb-chrome-ring 深色档同一量。焦点环本身不用覆盖——它的两层都由
+     --accent / --accent-strong 派生，而这两枚令牌已经按主题翻面。 */
+  --ring-hairline: inset 0 0 0 0.5px rgb(255 255 255 / 0.09);
+  --danger: #ff8f9c;
+  --article-unread: #79bdff;
+  --article-star: #ffcb61;
+  --warning: #f1be68;
+  /* 深色的基础档本来就是"淡面"，做文字已经 8.62 / 10.98:1，直接别名过去 */
+  --danger-strong: var(--danger);
+  --warning-strong: var(--warning);
+  /* 深色档这两个状态色是"淡面"，所以实心面上的字必须换成深墨：
+     原来 .button--danger 写死 #f7fbfa，落在 #ff8f9c 上实测只有 2.08:1。
+     深墨对淡面：#2b0d11 = 8.27:1，#241603 = 10.33:1。 */
+  --danger-solid-ink: #2b0d11;
+  --warning-solid-ink: #241603;
+  /* 深档的高程阶梯按"透过去的画布有多少"重排：画布 0 < 壳层 6% < 卡片 7.5% <
+     轨道 5%（比壳层还虚，所以是井）< 输入面 8.5% < 控件 11% < 胶囊 17%。
+     凹陷投影在深档靠黑色，接光层跟着换成弱白，配方结构不变。 */
+  --segment-track: rgb(255 255 255 / 0.05);
+  --segment-track-edge: rgb(255 255 255 / 0.1);
+  --segment-track-inset:
+    inset 0 1px 2px rgb(0 0 0 / 0.5),
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.07),
+    inset 0 -1px 0 rgb(255 255 255 / 0.05);
+  --segment-pill: color-mix(in srgb, #fff 17%, var(--surface-raised));
+  --segment-pill-shadow:
+    0 1px 2px rgb(0 0 0 / 0.45),
+    0 4px 10px rgb(0 0 0 / 0.38),
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.1),
+    0 0 0 1px rgb(255 255 255 / 0.06);
+  --segment-track-hover: rgb(255 255 255 / 0.11);
+  /* 输入面在深档的"白"是往 chrome 上提一层弱白霜：--surface-raised (#0f1012) 比
+     页面还暗，直接拿来做面就是个洞。凹陷投影换成黑色，接光只留内圈 0.5px 一档
+     （白面上再叠下缘反光是两条亮边，读起来像描边）。 */
+  --field-glass: rgb(255 255 255 / 0.07);
+  --field-glass-edge: rgb(255 255 255 / 0.1);
+  --field-glass-inset:
+    inset 0 1px 2px rgb(0 0 0 / 0.45),
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.06);
+  --field-glass-hover-edge: rgb(255 255 255 / 0.18);
+  /* 凸面同样往白提：9% 白压在 chrome #0f1012 上合成 #252627，正好落在
+     轨道 #202123 与选中胶囊 #2b2c2e 之间，四级高程在深色下同样成立。
+     接光层在深档必须换弱白——浅档那层 78% 白压在深面上会把上缘画成一条亮边，
+     读起来像描边而不是玻璃高光。二级墨三档 6.25 / 4.72 / 4.13:1
+     （按压是瞬时态，加深量与既有 --fill-* 两档同量级）。
+     浅档新加的 --accent 色相在深档不能照搬，两处都是量的：
+     一是没收益——深档控件对 sheet 的 ΔE*ab 本来就是 3.24~3.50，早过 2.3 的刚阈，
+     层级是靠"往上提白"撑的，不靠 alpha 差；
+     二是会掉出 AA——同样 4% accent 叠在 .09 白上，三级墨 #90939b 从 4.4 掉到 3.97~4.11:1，
+     而它在画布顶端 #22190f 上已经只有 4.36:1，深档的白每加一档都先吃掉这行小字。
+     所以深档三档继续留纯白 alpha，浅色那份色相不在这里复制。 */
+  --control-glass: rgb(255 255 255 / 0.09);
+  --control-glass-edge: rgb(255 255 255 / 0.12);
+  --control-glass-inset:
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.06);
+  --control-glass-shadow:
+    var(--control-glass-inset),
+    0 1px 2px rgb(0 0 0 / 0.45),
+    0 4px 10px rgb(0 0 0 / 0.3);
+  --control-glass-shadow-quiet:
+    var(--control-glass-inset),
+    0 1px 1.5px rgb(0 0 0 / 0.4);
+  /* 深档的按进纸面是黑基内投影 + 弱白内圈，量级与浅档的 12% 凹陷对齐；
+     箭头换浅墨，理由见浅档 --select-chevron 那段。 */
+  --press-inset:
+    inset 0 1px 2px rgb(0 0 0 / 0.5),
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.1);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.6 4.6 6 8l3.4-3.4' fill='none' stroke='%239aa0ad' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --shadow-panel: 0 20px 54px rgb(0 0 0 / 0.38);
+  /* 深色底上同一色相要提亮，否则 700 级字色直接糊进背景。
+     和浅档那族一起挂在 :root：色板必须能被 .wb-shell 之外的浮层读到（偏好设置的
+     标签色块、日历芯片、阅读器标签），理由见文件开头 --wb-hue-* 那段。
+     本体（--wb-hue-*）不分档——图形和淡底混的是透明，深浅两档各自叠在自己的画布上，
+     自动分深浅；只有当文字要坐在淡底上时才需要另一个更亮的墨。 */
+  --wb-hue-blue-ink: #93c5fd;
+  --wb-hue-green-ink: #86efac;
+  --wb-hue-teal-ink: #5eead4;
+  --wb-hue-amber-ink: #fcd34d;
+  --wb-hue-orange-ink: #fdba74;
+  --wb-hue-violet-ink: #c4b5fd;
+  --wb-hue-red-ink: #fca5a5;
+  --wb-hue-red-ink-strong: #fecaca;
+  --wb-hue-gray-ink: #aeaec0;
+}

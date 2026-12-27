@@ -1,0 +1,767 @@
+/* ── 工作台：整屏表格 / 浮层定位 / 可跳转总览卡 ───────────────────────── */
+
+/* 总览统计卡是导航入口：按钮需要左对齐并露出前往指示 */
+.wb-stat-card--link {
+  text-align: left;
+  cursor: pointer;
+}
+.wb-stat-goto {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-faint);
+  opacity: 0;
+  transform: translateX(-3px);
+  transition:
+    opacity var(--dur-base) var(--ease),
+    transform var(--dur-base) var(--ease);
+}
+.wb-stat-card--link:hover .wb-stat-goto,
+.wb-stat-card--link:focus-visible .wb-stat-goto {
+  opacity: 1;
+  transform: none;
+}
+.wb-stat-card--link:hover {
+  border-color: var(--border-strong);
+}
+
+/* 浮层至少与触发控件同宽，并支持上翻 / 右对齐，避免贴边时被裁切 */
+.wb-menu-pop {
+  min-width: max(148px, 100%);
+}
+.wb-menu-pop--up {
+  top: auto;
+  bottom: calc(100% + var(--space-3));
+  transform-origin: bottom left;
+  /* animation-name 会整条替换，必须把材质动画一起写上 */
+  animation-name: wb-pop-in-up, wb-pop-materialize;
+}
+.wb-menu-pop--right {
+  left: auto;
+  right: 0;
+  transform-origin: top right;
+}
+.wb-menu-pop--up.wb-menu-pop--right {
+  transform-origin: bottom right;
+}
+@keyframes wb-pop-in-up {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wb-menu-pop--up {
+    animation: none;
+  }
+  .wb-stat-goto {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ── 工作台去灰阶 + 固定列宽表格 ─────────────────────────────────────────
+   1) 灰阶：把工作台子树里的 --surface / --surface-muted 重映射成"白底 / 极淡
+      蓝底"，控件不再落在 #f5f6f8、#eceff3 这类中性灰上；层次交给鬓发线与蓝色
+      状态色，参考 Notion / WPS 智能表格。子树内的声明永远优先于 :root 继承值，
+      所以一处即可覆盖全部既有规则，阅读器侧不受影响。
+   2) 列宽：table-layout: fixed 后列宽只由表头 <th> 上的确定值决定——控制列给
+      像素，文本列按权重瓜分剩余空间并随窗口延展。改标题、选下拉都不会再让
+      浏览器按内容重算列宽，整表因此不再横向跳动。 */
+.wb-shell {
+  --surface: var(--surface-raised);
+  --surface-muted: #f3f7fe;
+  /* 浮动 chrome 只有一套材质：导航条和工具栏共用，滚动叠放时看不出接缝。
+     76% 白卡在卡片（70%）与控件（78%）之间：带上控件坐在自己的带子上时，
+     最透的仍然是"面"而不是"按键"，白胶囊才读得出是浮起来的凸面。
+     条与条 12px 交叠处合成后约 95% 不透明，接缝处不会透出正在滚过的行。 */
+  --wb-chrome-glass: color-mix(in srgb, var(--surface-raised) 76%, transparent);
+  --wb-chrome-ring: inset 0 0 0 0.5px rgb(255 255 255 / 0.55);
+  --wb-chrome-blur: blur(20px) saturate(160%);
+  --wb-nav-h: 46px;
+  /* 工具栏带高度：搜索框、视图分段器、筛选泡、次级与主按钮共用这一条，
+     带上的控件只允许这一种高度（修复前实测 37.6/38/39/40 四种）。 */
+  --wb-band-h: 38px;
+  /* 控件只有两条高度，按"它改不改记录"分：
+     --wb-field-h 32 = 会改动记录的控件（状态下拉、优先级药丸、"转至在投"这类流转动词）；
+     --wb-icon-h 28 = 纯图标的圆控件（展开箭头、删除）。
+     修复前实测同一行里 21/22/28/32 四种高度、其中展开箭头 22 挨着删除 28。
+     作者药丸不在这两条上：它在标题的文字流里，跟 14px 文字同排，不是带上控件。 */
+  --wb-field-h: 32px;
+  --wb-icon-h: 28px;
+  /* 勾选泡不在这三条上：它是状态开关而不是图标动作，视觉要缩到和 13px 阶段名
+     同排才像 Reminders 的那一颗（21px）。触摸热区不靠把泡撑大——撑大到 32 会把
+     34px 的阶段行顶高，行与行之间的节奏就散了——由 ::after 向外借行内空白补出来。 */
+  --wb-check-h: 21px;
+  /* 状态色相一族（--wb-hue-* 本体 + -ink + -ink-strong）搬到了文件开头的 :root，
+     深档那些 -ink 也在 :root[data-theme="dark"]：偏好设置的标签色块、日历芯片这些
+     不在 .wb-shell 树里的浮层要读同一份色板。继承路径不变，工作台里的取值照旧。 */
+  /* 退底色：日历里非本月的格子——"内容还在但不属于当前范围"的区域。
+     它和 --surface-muted 是两件相反的事：muted 是浮起来（hover、控件底），
+     recede 是沉下去，所以深色模式必须往更暗混，否则邻月格子会凸到纸面之前。
+     浅底用色相池里的中性灰而不是蓝调：hover/当天都是主色淡底，邻月若也用蓝
+     就会和它们撞色（实测 6% 蓝和 5% 主色算出来是同一个 rgb）。控件不铺灰，
+     但"整片区域退到纸后"这件事本来就该是灰的。
+     必须是不含底色的纯 alpha 蒙层：月历的容器现在是 --card-glass 玻璃，邻月若
+     还混一个实心色，就会在 42 格里凿出若干不透的洞，透出的画布被切成斑马纹。 */
+  --wb-recede: color-mix(in srgb, var(--wb-hue-gray) 9%, transparent);
+  /* 日历事件芯片的底：浅档要给 11px 的字垫一层接近实心的面（见 .wb-cal-event 那段），
+     深档不需要——夜档的面是往画布上叠白叠出来的，再铺一块 #0f1012 就成一个黑洞，
+     所以那一档直接把这一层让给透明，让芯片继续吃它下面那层玻璃。 */
+  --wb-cal-chip-plate: color-mix(in srgb, var(--surface-raised) 92%, transparent);
+  /* 页签选中底：深浅两档只在这一处换值，:hover 里重述底色时才不会漏掉深色档。 */
+  --nav-selected: var(--accent-soft);
+}
+:root[data-theme="dark"] .wb-shell {
+  --surface: #191c22;
+  --surface-muted: #21262f;
+  --nav-selected: color-mix(in srgb, var(--accent) 22%, transparent);
+  /* 与浅档同一条纯 alpha 蒙层：原来是 #000 34% 混进 --surface-raised，等价于把
+     所在面整体乘 0.66。月历容器换成玻璃之后，同样写法（0.34 不透明度盖在面上）
+     精确复现同一档相对压暗，而不会凿出不透的洞。 */
+  --wb-recede: rgb(0 0 0 / 0.34);
+  --wb-cal-chip-plate: transparent;
+  --wb-chrome-glass: color-mix(in srgb, var(--surface-raised) 72%, transparent);
+  --wb-chrome-ring: inset 0 0 0 0.5px rgb(255 255 255 / 0.09);
+  /* 状态色相的两族（本体在浅档 :root，深档 -ink 也在 :root[data-theme="dark"]）
+     都不在这里重述：色板只有一份，工作台里的继承取值照旧。 */
+}
+
+/* 分段导航的配色：选中态用蓝色而不是灰拇指（材质见上面的 .wb-nav） */
+.wb-nav-item--active {
+  background: var(--nav-selected);
+  color: var(--accent-strong);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+/* 深色只换描边浓度：底色已经由 --nav-selected 分档，这里再写一次 background
+   简写会把上面 :hover 叠的 background-image 灰蒙重置掉。 */
+:root[data-theme="dark"] .wb-nav-item--active {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 38%, transparent);
+}
+
+/* 搜索框：底色更实一点，聚焦才上蓝色环 */
+.wb-search:hover {
+  background-color: color-mix(in srgb, var(--surface-muted) 70%, var(--surface-raised));
+}
+
+/* 表头：不再用灰色色带，白底 + 一条稍重的鬓发线 */
+.wb-table thead th {
+  background: var(--surface-raised);
+  border-bottom: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+}
+
+/* 编号不再是一坨灰底药丸，退成等宽小字 */
+.wb-code {
+  padding: 0;
+  background: none;
+  color: var(--text-tertiary);
+}
+
+/* 下拉项是一行可点的列表项，和侧栏行、阅读列表行同族：悬停/按压铺 --fill-*。
+   原来写的是 9% 主色淡底（实测浅底 rgb(242,246,254)），而"当前就是它"的
+   --accent-soft 是 rgb(234,241,255)——两者只差 (8,5,1)，鼠标扫过整列时满屏都像选中，
+   分不清哪条才是现值。灰蒙叠在 accent-soft 上由下面的 --active 规则负责。 */
+.wb-menu-item:hover,
+.wb-menu-item--focus {
+  background-color: var(--fill-hover);
+}
+.wb-menu-item:active:not(:disabled) {
+  /* 列表项按压只变色不缩放：0.985 的挤压缩放在整宽的选项上读作“闪一下”，
+     iOS 的下拉高亮同样是纯颜色反馈。:not(:disabled) 是为了赢过全局
+     button:active:not(:disabled) 的缩放。 */
+  transform: none;
+  background-color: var(--fill-pressed);
+}
+.wb-menu-item--active {
+  background: var(--accent-soft);
+}
+/* 下拉里“当前就是它”那一条要单独重述底色：通用 :hover 与 .wb-menu-item--active
+   特异性同为 (0,2,0) 且写在前面，被后者整条挡掉——实测选中项悬停时
+   background 仍是 rgb(234,241,255)、反馈为零。和侧栏行、分段器同一套做法：
+   留住自己的底色，灰蒙叠在 background-image 上（background 简写会清掉它）。 */
+.wb-menu-item--active:hover,
+.wb-menu-item--active.wb-menu-item--focus {
+  background-color: var(--accent-soft);
+  background-image: linear-gradient(var(--fill-hover), var(--fill-hover));
+}
+.wb-menu-item--active:active:not(:disabled) {
+  background-color: var(--accent-soft);
+  background-image: linear-gradient(var(--fill-pressed), var(--fill-pressed));
+}
+.wb-menu-btn:hover {
+  border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+/* 状态/优先级药丸是"这是什么状态"的颜色，不是普通按钮底色。上面两条通用配方
+   特异性只有 (0,2,0)/(0,3,0)，会把药丸自己的色相整个洗掉——实测琥珀 14% 悬停变
+   rgb(242,246,254)、按压变 rgb(229,237,253)，正是交互那一刻状态色消失。
+   药丸的反馈改成在自己的色相里加深：静置 tint → 悬停 +5% → 按压 +9%。
+   档位是算出来的而不是随手取的：+6/+13 时"被拒"红药丸按压 12px/600 实测 4.49:1，
+   刚好掉出 AA；+5/+9 让最紧的一档（红 10→15→19）停在 4.80:1。 */
+.wb-status-pill .wb-menu-btn:hover,
+.wb-priority-pill .wb-menu-btn:hover {
+  border-color: transparent;
+  background: color-mix(
+    in srgb,
+    var(--wb-badge-hue, var(--text-tertiary)) calc(var(--wb-badge-tint, 12%) + 5%),
+    transparent
+  );
+}
+.wb-status-pill .wb-menu-btn:active:not(:disabled),
+.wb-priority-pill .wb-menu-btn:active:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--wb-badge-hue, var(--text-tertiary)) calc(var(--wb-badge-tint, 12%) + 9%),
+    transparent
+  );
+}
+/* 展开箭头是纯图标控件，与 .wb-icon-btn 同族：中性灰填充，字色不动。
+   以前它悬停铺主色淡底、并把墨色提成 accent-strong，于是同一行里
+   箭头变蓝、删除变红、下拉变蓝——三种反应三种含义。 */
+.wb-expand:hover {
+  background-color: var(--fill-hover);
+  color: var(--text-secondary);
+}
+/* ── 固定列宽 ─────────────────────────────────────────────────────────── */
+.wb-table {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 0;
+}
+.wb-table tbody td,
+.wb-table thead th {
+  padding-right: 10px;
+  padding-left: 10px;
+}
+/* 控制列给确定像素：宽度按内容实测留足，永远不会挤掉药丸文字。 */
+.wb-col-grip {
+  width: 68px;
+  padding-left: 8px;
+  padding-right: 4px;
+}
+/* 标题是这张表里唯一的弹性列：其余列都给确定宽度，窗口变宽时长出来的余量
+   全部归主字段。实测修复前标题用百分比（22%/20%）被钉死，"研究领域"这类
+   次要列反而用 width:auto 吃余量——容器 1800px 时次要列胀到 442-454px、
+   标题只有 396px，主字段比次要字段还窄，行还要多绕一圈。
+   现在它也带把手（--wb-col-w）：没拖过 → 仍然 auto、仍然吃满余量、其余各列像素
+   精确如前；拖过 → 变成确定宽度，多出来的余量由 fixed 布局按现宽比例摊给各列。
+   下限 96px 同时是 JS 读的 --wb-col-min：它还能让出多少，决定别的列能拖多宽。 */
+.wb-col-title {
+  width: var(--wb-col-w, auto);
+  --wb-col-min: 96px;
+  min-width: var(--wb-col-min);
+}
+/* 研究阶段是一枚按键（点它展开详情行），不再是"一根条 + 一个数字"：
+   列宽按 11 段进度轨实测——168 减左右衬 20、按键内衬 12 与描边 2 ＝ 134，
+   右列百分比占 32、栅格间距 4，留给轨道 98；11 段之间 10 条 2px 缝，每段 7px。
+   窄档另有一套（见下面 ≤640 档：收掉阶段名与尖角、缝降到 1px）。 */
+.wb-col-stage {
+  width: var(--wb-col-w, 168px);
+  --wb-col-min: 116px;
+}
+/* 类名沿用 wb-col-priority（在研的这一列已经从单一优先级换成了多标签），几何重测：
+   药丸现在换行堆叠、行高跟着长，宽度决定的是"一行放得下几枚"而不是"藏掉几枚"。
+   一枚四字标签带色点和 ✕ 实测 82＋左右衬 20 ＝ 102，下限给 104；默认 152 让常见的
+   两枚短标签并在一行。 */
+.wb-col-priority {
+  width: var(--wb-col-w, 152px);
+  --wb-col-min: 104px;
+}
+.wb-col-status {
+  width: var(--wb-col-w, 124px);
+  --wb-col-min: 112px;
+}
+/* 日期按 13px 等宽数字实测：`2026-09-30` 排 77 ＋ 左右 10 衬 ＝ 97 → 98。
+   以前是 84，格子装不下，尾字溢出 3px 压进备注列的衬里——两个表头明明隔着
+   35px，正文却几乎贴在一起，看着就是"没对齐"。 */
+.wb-col-date {
+  width: var(--wb-col-w, 98px);
+  --wb-col-min: 84px;
+}
+.wb-col-count {
+  width: var(--wb-col-w, 58px);
+  --wb-col-min: 56px;
+}
+.wb-col-year {
+  width: var(--wb-col-w, 76px);
+  --wb-col-min: 64px;
+}
+.wb-col-vol {
+  width: var(--wb-col-w, 124px);
+  --wb-col-min: 96px;
+}
+.wb-col-citations {
+  width: var(--wb-col-w, 176px);
+  --wb-col-min: 136px;
+}
+/* 操作列：三张表各写各的宽度，因为控件串不一样。宽度＝左右 10px 衬 ＋ 控件 ＋
+   每处 6px 间隔（.wb-col-actions > * + *），按实测内容右边缘取整再留 1px：
+   在研 流转 67 ＋ 删除 28 ＝ 101 → 122；
+   在投 展开 28 ＋ 转回在研 67 ＋ 转至已发表 79 ＋ 删除 28 ＝ 210 → 240；
+   已发表 展开 28 ＋ 删除 28 ＝ 62 → 84。
+   在研原来是三颗（展开 28 ＋ 流转 67 ＋ 删除 28 ＝ 135 → 156）：它的展开箭头已经
+   搬进"研究阶段"那一格，同一行里既点进度展开、又点箭头展开是两个入口做一件事。
+   在投/已发表没有阶段进度格，展开箭头仍留在操作列第一颗。在投比另两张表多一颗
+   "转回在研"（投稿被拒/撤稿后要退回在研继续改），四颗控件 168px 装不下，实测
+   内容 230px 溢出列边——流转是这张表的主动作，不能靠换行挤进去。
+   窄档衬宽降到 6px，见下面的 ≤640 档。
+   这一列也带把手：宽度走 --wb-col-w，下限就是这些按控件实测出来的数——再窄就切按钮。 */
+.wb-table--research .wb-col-actions {
+  width: var(--wb-col-w, 122px);
+  --wb-col-min: 122px;
+}
+.wb-table--submitted .wb-col-actions {
+  width: var(--wb-col-w, 240px);
+  --wb-col-min: 240px;
+}
+.wb-table--published .wb-col-actions {
+  width: var(--wb-col-w, 84px);
+  --wb-col-min: 84px;
+}
+/* 触屏档：--wb-icon-h 从 28 升到 32，操作列里每颗图标控件各宽 4px，实测删除键
+   越出列边 7px（在投）与 6px（已发表）。三条都写在 ≤640 档的同名覆盖之前，
+   所以窄档另给一组（见下面容器档位段）。 */
+@media (pointer: coarse) {
+  .wb-table--research .wb-col-actions {
+    width: var(--wb-col-w, 126px);
+    --wb-col-min: 126px;
+  }
+  .wb-table--submitted .wb-col-actions {
+    width: var(--wb-col-w, 248px);
+    --wb-col-min: 248px;
+  }
+  .wb-table--published .wb-col-actions {
+    width: var(--wb-col-w, 90px);
+    --wb-col-min: 90px;
+  }
+}
+/* 次要字段定宽，不参与分余量（余量全给标题，见上面 .wb-col-title）。
+   宽度按内容实测：期刊/领域 12 个汉字、DOI 常见串两行换行。
+   DOI 原来另有一条 max-width:180 + text-overflow:ellipsis（写在 phase3-published.css），
+   是这排里唯一"藏字"的列——同一段文字在标题列换行显示，在 DOI 列被截成"10.13502/j…"，
+   同一个字段在展开详情里又是完整可编辑的。现在它和别的文本列一样换行。 */
+.wb-col-text {
+  width: var(--wb-col-w, 168px);
+  --wb-col-min: 96px;
+}
+.wb-col-doi {
+  width: var(--wb-col-w, 180px);
+  --wb-col-min: 96px;
+}
+/* ── 列宽可调：表头右缘那一条把手 ───────────────────────────────────────
+   固定列宽是这张表不抖的原因，但"调不了"正是它的代价：备注想多看两个字只能等
+   窗口更宽。所以每一列有名字的表头都在右缘给一条把手（.wb-col-resizer，由
+   ColumnHead 渲染），拖它改的是 th 上的 --wb-col-w，上面那批
+   `width: var(--wb-col-w, 默认)` 跟着走。
+   唯一不给把手的是拖拽柄列（.wb-col-grip）：它没有表头文案，宽度由里面的把手＋
+   编号实测出来，不是给用户调的字段。
+   标题列和操作列以前是例外，现在都带把手：标题的默认值仍是 auto（吸收整张表的
+   余量），只有被拖过才落成确定宽度；操作列的下限就是格子里那串按钮的实测宽度，
+   再窄就切按钮。往宽的上限由 JS 现算：同一行里其余各列"现宽 − 各自下限"之和，
+   所以怎么拖都不会把表拽出容器——fixed 布局一旦超出容器就是横向滚动条，而格子里
+   的弹层菜单会被滚动容器裁掉。
+   --wb-col-min 不是样式值，是写给 JS 读的每列下限：就是上面注释里实测出来的控件
+   宽（药丸 108、阶段轨 116、操作列按钮串 122），再窄就截字。放在这里而不是写死在
+   组件里，是为了让它和默认宽度一起改、一起被同一档容器查询看见。 */
+.wb-table thead th {
+  position: relative;
+}
+.wb-col-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  /* 压在列边界的正中：左右各借 5px，两边格子的 10px 内衬都还剩 5px，
+     既盖不到邻居格子里的控件，也不用为了把手从列宽里让出一像素。 */
+  right: -5px;
+  z-index: var(--z-raised);
+  width: 11px;
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: col-resize;
+  touch-action: none;
+}
+/* 闲时完全隐形：表头下沿已经有 0.5px 分隔线，再来一条常驻竖线就是噪点。
+   悬停 / 聚焦 / 拖拽中才浮出 1px 竖线，配色走 --border-strong 那一族，
+   与侧栏的 .pane-divider、AI 面板的 .ai-workbench__resize 同一套语言。 */
+.wb-col-resizer::after {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 5px;
+  width: 1px;
+  content: "";
+  background: var(--border-strong);
+  opacity: 0;
+  transition:
+    opacity var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+.wb-col-resizer:hover::after,
+.wb-col-resizer--active::after {
+  opacity: 1;
+}
+/* 拖拽中指针常常已经滑出这 11px，:hover 会断；组件在拖拽期间挂 --active 兜住。 */
+.wb-col-resizer--active::after {
+  width: 2px;
+  background: var(--accent);
+}
+.wb-col-resizer:focus-visible {
+  outline: none;
+  border-radius: var(--radius-xs);
+  box-shadow: var(--focus-ring);
+}
+/* 表内控件比页面别处更紧凑，给文本列让出宽度 */
+.wb-table .wb-menu-btn {
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-5);
+  font-size: var(--text-sm);
+}
+.wb-table .wb-btn {
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--text-sm);
+}
+/* 日期是行内正文值（和投稿次数/期刊/DOI 一样可直接点改），所以它跟正文那一档 13，
+   这里以前另写 --text-sm：同排两个可编辑字段一个 12 一个 13。表头另有
+   .wb-table thead th 的 12 档，不受这条影响。 */
+.wb-col-date {
+  font-variant-numeric: tabular-nums;
+}
+/* 换行而不是省略：固定列宽下换行只长高这一行，不会挪动别的列，
+   也不会像截断那样把内容藏起来。 */
+.wb-table .wb-editable {
+  display: block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.wb-col-vol .wb-editable {
+  display: inline-block;
+  max-width: calc(100% - 8px);
+  vertical-align: bottom;
+}
+
+/* 窄表格不横向滚动、也不把主列挤成 0px：按 Notion 的做法收起次要列。
+   按容器宽度判断而不是视口宽度——侧栏占位时视口 900px 下表格只有 575px。
+   收起的字段仍在展开的详情行里可编辑。
+   档位线是按"标题至少还容得下 ~300px"倒推的：次要列定宽之后，每收一颗列就把它的
+   宽度还给标题。让位顺序是 备注 → 最宽的次要字段 → 元数据 → 状态药丸 → 拖拽柄：
+   越靠后的越接近"这一行是什么"，越靠前的越接近"关于它的附注"。
+
+   收列的写法必须是"0 宽的列"，不能是 display:none。fixed 布局下没有盒子的单元格
+   让那一列变成 auto，跟着标题一起平分剩余宽度——实测容器 968（视口 1280）时标题只有
+   152px，两颗被"收掉"的文本列各留下 152px 的死带宽，右边空出 305px，行底鬓发线就在
+   那里断掉。0 宽＋padding 归零才是真的把宽度还给唯一的弹性列；visibility:hidden 让
+   格子里的控件连同焦点可达性一起消失，overflow:hidden 保证 0 宽盒子里的内容不外溢。
+
+   white-space:nowrap 是这条配方里不能省的一条：0 宽的格子＋正文列本就有的
+   overflow-wrap:anywhere，等于让每个汉字/DOI 字符各占一行——实测已发表行从 80px 被顶到
+   540px（行高取各格内容的最大值，格子看不见不代表它不占高）。禁掉软换行后内容只有一行，
+   横向溢出的部分交给上面那两条 overflow/visibility 处理。 */
+@container wbtable (max-width: 1240px) {
+  /* 在研/在投各有一颗"下一步行动"列。两颗文本列同时出现要 336px，实测容器 1128px
+     （视口 1440）时标题被压到 272px——比单颗次要列还窄一档，长标题绕三行。
+     备注是最先该让位的信息：它不在这里也在展开详情里改。 */
+  .wb-table .wb-col-note {
+    width: 0;
+    padding-inline: 0;
+    visibility: hidden;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  /* 备注（.wb-col-notes）从这一档起只跟在投一起让位（配方在 phase7-notes.css）：
+     在研的备注列留下来，因为同批把"更新日期"整列拿掉了，98px 直接还给标题。 */
+}
+@container wbtable (max-width: 1200px) {
+  /* DOI 是这排里最宽的次要字段（180px），先收它。 */
+  .wb-table--published .wb-col-doi {
+    width: 0;
+    padding-inline: 0;
+    visibility: hidden;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}
+@container wbtable (max-width: 1040px) {
+  .wb-table .wb-col-text {
+    width: 0;
+    padding-inline: 0;
+    visibility: hidden;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}
+@container wbtable (max-width: 1000px) {
+  .wb-table--published .wb-col-vol {
+    width: 0;
+    padding-inline: 0;
+    visibility: hidden;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}
+@container wbtable (max-width: 880px) {
+  /* 日期列在这一档让位，但截止日期不让：更新日期是"关于它的元数据"，
+     截止日期是"这一行的承诺"——要不要今天动手，看的是后者。原来这条按类名收
+     整排 .wb-col-date，把在研的截止日期列和在投本来就有的截止日期一起收成
+     0 宽；实测用户常用窗口（视口 1143，容器 837）里标题只剩 135px、截止日期
+     完全看不见。现在带 .wb-col-deadline 钩子的两列（在研、在投）留在表上，
+     让位的是没带钩子的那一颗——在研的更新日期列已经整个拿掉，所以这一档今天
+     实际只作用在在投那一张表上，规则留着是因为它的语义仍然对：元数据先让，
+     承诺不让。 */
+  .wb-table .wb-col-date:not(.wb-col-deadline) {
+    width: 0;
+    padding-inline: 0;
+    visibility: hidden;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}
+@container wbtable (max-width: 740px) {
+  /* 优先级和投稿次数是排序/统计用的元数据，不是这一行的身份。药丸列本身收不动：
+     实测优先级药丸 96px ＋左右 6px 内衬＝108px，再窄就截字。所以整列收掉。
+     留下阶段/状态：在研的"写作中"、在投的"退修"是判断该行要不要处理的第一依据。 */
+  .wb-table .wb-col-priority,
+  .wb-table .wb-col-count {
+    width: 0;
+    padding-inline: 0;
+    visibility: hidden;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}
+@container wbtable (max-width: 700px) {
+  /* 已发表在这一档只剩 拖拽柄 58 ＋ 年份 76 ＋ 操作 74 ＋ 引用 136 ＝ 344px，
+     实测视口 655（用户的常用窗口，容器 575）时标题只有 231px，且引用框把行撑到
+     119px 高三行。引用数字＋"从 Crossref 更新"整块收进展开详情，那里本来就有。 */
+  .wb-table--published .wb-col-citations {
+    width: 0;
+    padding-inline: 0;
+    visibility: hidden;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}
+@container wbtable (max-width: 640px) {
+  .wb-table tbody td,
+  .wb-table thead th {
+    padding-right: 6px;
+    padding-left: 6px;
+  }
+  .wb-col-grip {
+    width: 58px;
+  }
+  .wb-col-stage {
+    width: var(--wb-col-w, 116px);
+  }
+  /* 窄档只留"轨道 + 百分比"：当前阶段名在这一档只剩三四个字、尖角也只占一格，
+     两样都收掉，把宽度还给轨道和标题（116＋114 比原来的 92＋148 还省 10px）。
+     轨道本身的缝要跟着从 2px 降到 1px（实测这一档轨道只有 54px，2px 缝会吃掉两成
+     宽度，十一段读起来是虚线而不是进度）——那条写在 phase3-research.css 的同档
+     容器查询里：轨道归那份文件管，同名规则放这里会被它按文件顺序盖掉。 */
+  .wb-stage-cell-current,
+  .wb-stage-cell-caret {
+    display: none;
+  }
+  .wb-col-status {
+    width: var(--wb-col-w, 112px);
+  }
+  /* 窄档衬宽从 10px 降到 6px（上面第一条），三张表的操作列各减 8px：
+     在研 101＋12＝113→114，在投 210＋12＝221→232，已发表 62＋12＝74→76。
+     下限跟着这一档的实测值走，否则宽屏留下的 --wb-col-w 会在这档把列顶宽。 */
+  .wb-table--research .wb-col-actions {
+    width: var(--wb-col-w, 114px);
+    --wb-col-min: 114px;
+  }
+  .wb-table--submitted .wb-col-actions {
+    width: var(--wb-col-w, 232px);
+    --wb-col-min: 232px;
+  }
+  .wb-table--published .wb-col-actions {
+    width: var(--wb-col-w, 76px);
+    --wb-col-min: 76px;
+  }
+  /* 触屏档在这一档再各减 8px 衬：实测内容 109/155/70，配 118/168/82 留 1～13px。
+     写在同一档位里，是为了让上面那组宽屏数（126/248/90）在这条之前生效。 */
+  @media (pointer: coarse) {
+    .wb-table--research .wb-col-actions {
+      width: var(--wb-col-w, 118px);
+      --wb-col-min: 118px;
+    }
+    .wb-table--submitted .wb-col-actions {
+      width: var(--wb-col-w, 240px);
+      --wb-col-min: 240px;
+    }
+    .wb-table--published .wb-col-actions {
+      width: var(--wb-col-w, 82px);
+      --wb-col-min: 82px;
+    }
+  }
+}
+/* 再窄一档（容器 ≤560px）连状态药丸列一起收：留给标题的宽度在这一档只有 173px
+   （实测容器 575 时 12 个汉字、行高三行）——手机和窄窗口上最该看的字段反而最小。
+   收起的状态在展开详情行里照样可改；标题由 .wb-col-title 的 width:auto 接管剩下的
+   全部宽度。已发表这一档再收年份：4 位数字在展开详情里就在标题旁边。
+   阶段列原来是这一档一起收的，现在不再收：它是 .wb-table--research 独有的列，
+   也是那一行唯一的展开入口，收掉详情行就再也打不开了（进度本身没有别的替代位置，
+   日期/优先级/正文列在更宽的两档已经先让位了）。 */
+@container wbtable (max-width: 560px) {
+  .wb-table .wb-col-status,
+  .wb-table--published .wb-col-year {
+    width: 0;
+    padding-inline: 0;
+    visibility: hidden;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}
+/* 手机档（容器 ≤430px）：连拖拽柄列也收起——拖拽排序和论文编号都是桌面动作。
+   年份/引用/阶段/优先级/状态都由上面几档依次让位，这一档只剩标题＋操作，
+   操作列沿用 ≤640 档按控件实测出来的宽度，这里不再改数。 */
+@container wbtable (max-width: 430px) {
+  .wb-table .wb-col-grip {
+    width: 0;
+    padding-inline: 0;
+    visibility: hidden;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}
+
+/* ── 工作台交互补全：键盘焦点 / 过渡 / 无抖动按压 ────────────────────────
+   阶段树那批控件的同类修补写在 components/workbench/phase*.css 里——它们在
+   main.tsx 中排在 styles.css 之后，写在这里会被那份文件覆盖。 */
+
+/* 单元格里的可编辑文本是 role="button" + tabIndex=0，之前一点焦点样式都没有，
+   键盘用户 Tab 进去就找不到自己在哪一格。 */
+.wb-editable:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  box-shadow: var(--focus-ring);
+}
+.wb-inline-input:focus {
+  outline: none;
+  border-color: transparent;
+  box-shadow: var(--focus-ring);
+}
+.wb-stat-card--link:focus-visible {
+  outline: none;
+  box-shadow:
+    var(--focus-ring),
+    var(--elev-raised);
+}
+.wb-chip-add:focus-visible,
+.wb-chip-del:focus-visible {
+  outline-offset: 1px;
+}
+/* 作者药丸的加减按钮：之前是 0s，出现/消失硬切 */
+.wb-chip-add,
+.wb-chip-del {
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    opacity var(--dur-base) var(--ease);
+}
+/* 药丸住在单元格里，按压缩放会带着整行一起抖，所以只换颜色。
+   ＋ 走中性灰，✕ 留在自己悬停时的那套红色相里——原写法两颗都压成主色 14%，
+   删除键会在按下的瞬间从红翻蓝，等于在最该保持警告色的一刻换了语义。 */
+.wb-chip-add:active:not(:disabled) {
+  transform: none;
+  background-color: var(--fill-pressed);
+  color: var(--text-secondary);
+}
+.wb-chip-del:active:not(:disabled) {
+  /* 与行内删除按钮同一个 18% 底。药丸坐在 accent 9% 自有底色上，同一档红蒙
+     在它上面更浅（旧 --wb-hue-red-ink 实测 4.33:1），所以墨用 -strong 档补回，
+     最坏一档（浅色 / 酒红档）5.56:1。 */
+  transform: none;
+  background-color: color-mix(in srgb, var(--wb-hue-red) 18%, transparent);
+  color: var(--wb-hue-red-ink-strong);
+}
+
+/* 状态/优先级药丸自带 0.5px inset 描边，和通用焦点环是同一条 box-shadow 属性，
+   后面那条会把焦点环整条替换掉——Tab 到状态列时看不见焦点。焦点态两层一起写。 */
+.wb-status-pill .wb-menu-btn:focus-visible,
+.wb-priority-pill .wb-menu-btn:focus-visible {
+  box-shadow:
+    var(--focus-ring),
+    var(--ring-hairline);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wb-chip-add,
+  .wb-chip-del,
+  .wb-editable {
+    transition: none;
+  }
+}
+
+/* 分段器族的悬停/按压反馈：此前只有 .workspace-segment 换了字色，ai-mode-tab、
+   segmented-control、wb-view-btn 连 :hover 都没有——按下毫无回应。用灰阶蒙层而不
+   是改底色，同一份反馈压在浅轨道和白色胶囊上才都显形（深档同理自动换档）。 */
+.workspace-segment__item,
+.ai-mode-tab,
+.segmented-control__item,
+.wb-view-btn {
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+.workspace-segment__item:not(.workspace-segment__item--active):hover,
+.ai-mode-tab:not(.ai-mode-tab--active):hover,
+.segmented-control__item:not(.segmented-control__item--active):hover,
+.wb-view-btn:not(.wb-view-btn--active):hover {
+  color: var(--text);
+  background: var(--fill-hover);
+}
+.workspace-segment__item:not(.workspace-segment__item--active):active:not(:disabled),
+.ai-mode-tab:not(.ai-mode-tab--active):active:not(:disabled),
+.segmented-control__item:not(.segmented-control__item--active):active:not(:disabled),
+.wb-view-btn:not(.wb-view-btn--active):active:not(:disabled) {
+  background: var(--fill-pressed);
+}
+/* 已经选中的那一档同样要回应：应用里每一处"已选中"的行与页签（侧栏行、工作台
+   导航、视图切换）都是"保留自己的底色 + 叠一层灰蒙"，分段器单独点了没反应就是
+   割裂（实测选中档 rest/hover/press 三个值完全相同）。
+   灰蒙走 background-image，白色胶囊的 background-color 才不会被涂掉。 */
+.workspace-segment__item--active:hover,
+.ai-mode-tab--active:hover,
+.segmented-control__item--active:hover,
+.wb-view-btn--active:hover {
+  background-image: linear-gradient(var(--fill-hover), var(--fill-hover));
+}
+.workspace-segment__item--active:active:not(:disabled),
+.ai-mode-tab--active:active:not(:disabled),
+.segmented-control__item--active:active:not(:disabled),
+.wb-view-btn--active:active:not(:disabled) {
+  background-image: linear-gradient(var(--fill-pressed), var(--fill-pressed));
+}
+/* 玻璃轨道统一落在最后：凹陷接光和描边减淡要盖过分段器族里那五处各写一遍的
+   border / box-shadow（.timeline-filterbar__scopes 在 reader 展开态还另有一条
+   更高优先级的边框规则，所以那一档也得列进来）。 */
+.workspace-segment,
+.ai-mode-tabs,
+.segmented-control,
+.timeline-filterbar__scopes,
+.app-shell--reader-open .timeline-filterbar__scopes,
+.wb-view-switch {
+  border-color: var(--segment-track-edge);
+  box-shadow: var(--segment-track-inset);
+}
+
+/* 行内"可展开"走图标控件的灰填充；"可改写"仍然靠主色淡底提示（它不是控件而是一格
+   文本，加深比例与 --fill-* 两档一致：10% → 18%）。 */
+.wb-expand:active:not(:disabled) {
+  transform: none;
+  background-color: var(--fill-pressed);
+  color: var(--text-secondary);
+}
+.wb-editable:active:not(:disabled) {
+  background-color: color-mix(in srgb, var(--accent) 18%, transparent);
+}

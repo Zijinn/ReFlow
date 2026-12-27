@@ -36,18 +36,8 @@ var socialHosts = []string{
 	"x.com", "twitter.com", "weibo.com", "zhihu.com", "reddit.com", "v2ex.com",
 }
 
-func hostMatches(rawURL, host string) bool {
-	parsed, err := url.Parse(rawURL)
-	if err != nil {
-		return false
-	}
-	name := strings.ToLower(parsed.Hostname())
-	return name == host || strings.HasSuffix(name, "."+host)
-}
-
-// DetectContentKind infers the feed's content kind from its site/feed URLs and
-// the DOI density of its entries. DOI presence wins over host heuristics so
-// journal mirrors on generic platforms still classify as literature.
+// Each URL is parsed once. Journal classification has precedence even if
+// the other URL belongs to a social or video platform.
 func DetectContentKind(feedURL string, siteURL *string, entries []ParsedEntry) string {
 	doiCount := 0
 	for _, entry := range entries {
@@ -55,23 +45,47 @@ func DetectContentKind(feedURL string, siteURL *string, entries []ParsedEntry) s
 			doiCount++
 		}
 	}
-	if doiCount >= 2 || (len(entries) > 0 && doiCount*2 >= len(entries)) {
+	if HasJournalDOIs(doiCount, len(entries)) {
 		return ContentKindLiterature
 	}
-	for _, host := range literatureHosts {
-		if hostMatches(feedURL, host) || (siteURL != nil && hostMatches(*siteURL, host)) {
+	var hosts []string
+	for _, raw := range []*string{&feedURL, siteURL} {
+		if raw == nil {
+			continue
+		}
+		parsed, err := url.Parse(*raw)
+		if err != nil {
+			continue
+		}
+		if isJournalSource(parsed) {
 			return ContentKindLiterature
 		}
+		hosts = append(hosts, strings.ToLower(parsed.Hostname()))
 	}
-	for _, host := range videoHosts {
-		if hostMatches(feedURL, host) || (siteURL != nil && hostMatches(*siteURL, host)) {
-			return ContentKindVideo
-		}
-	}
-	for _, host := range socialHosts {
-		if hostMatches(feedURL, host) || (siteURL != nil && hostMatches(*siteURL, host)) {
-			return ContentKindSocial
+	for _, group := range []struct {
+		kind  string
+		names []string
+	}{
+		{ContentKindLiterature, literatureHosts},
+		{ContentKindVideo, videoHosts},
+		{ContentKindSocial, socialHosts},
+	} {
+		if matchesDomain(hosts, group.names) {
+			return group.kind
 		}
 	}
 	return ContentKindGeneral
 }
+
+func matchesDomain(hosts, domains []string) bool {
+	for _, host := range hosts {
+		for _, domain := range domains {
+			if host == domain || strings.HasSuffix(host, "."+domain) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func HasJournalDOIs(count, total int) bool { return count >= 2 || (total > 0 && count*2 >= total) }

@@ -128,7 +128,7 @@ calls. A row that names several verbs groups commands that share one flag set.
 | `feed get <id>` | `GET /feeds/{id}`, `GET /subscriptions` | one feed row, same `subscription` attachment |
 | `feed add <feed-url> [--folder --title]` | `POST /feeds`, then `GET /subscriptions` | fetches and parses the address before it answers; see Subscriptions and folders |
 | `feed discover <page-url>` | `POST /feeds/discover` | the feed URLs one page publishes |
-| `feed set <id> --set f=v…` | `PATCH /feeds/{id}`, then `GET /feeds/{id}` | the 7 writable subscription fields, `url` not among them |
+| `feed set <id> --set f=v…` | `PATCH /feeds/{id}`, then `GET /feeds/{id}` | eight writable fields. The feed URL is immutable |
 | `feed delete <id>` | `DELETE /feeds/{id}` | requires `--yes`; keeps existing articles and reading history |
 | `feed refresh <id>` | `POST /feeds/{id}/refresh` | 202 with a job; 409 `refresh_pending` if one is already queued |
 | `folder list` | `GET /folders` | the ids `--folder` and `folder_id=` expect |
@@ -247,7 +247,7 @@ caller supplies a route and the server's configuration decides which instance se
 how you turn a site's homepage into something to subscribe to; it fetches server-side too,
 so it shares the timeout caveat above.
 
-**`feed set` writes the subscription row, seven fields and no more:**
+**The `feed set` command accepts these fields**
 
 - `folder_id=<text|null>` — files the subscription in a folder from `folder list`; `null`
   takes it out of one.
@@ -266,6 +266,7 @@ so it shares the timeout caveat above.
   and `literature scan` — which reads through that same list — stops seeing the feed as
   well; only `entry get` on an id you already hold still answers.
 - `position=<int>` — a non-negative sidebar order.
+- `supplement_enabled=<true|false>` opts in or out of the verified alternate for this feed on this installation. Check `subscription.supplement.provider` first. If `existing_feed_id` is present, open that subscription instead. The CLI setting takes effect on refresh. The reader's opt-in also requests an immediate refresh. A successful supplemental check leaves the original failure count intact. Compare `primary_published_at` with `latest_published_at` to check coverage.
 
 A name outside that table refuses at exit 2 before a request leaves, for the same reason
 papers do (see `--set` fields): the handler decodes into a struct of pointers, Go drops the

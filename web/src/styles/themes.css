@@ -1,0 +1,225 @@
+/* ── Accent themes (data-accent) ──
+   Six accent palettes selected in Preferences and mirrored onto
+   <html data-accent="…">. "academic-blue" is the app default, so it needs no
+   override — the :root / :root[data-theme="dark"] tokens already apply. Each
+   other theme defines a light block (:root[data-accent]) and a dark block
+   (:root[data-theme="dark"][data-accent]) that wins by specificity in dark
+   mode. Every block overrides exactly --accent, --accent-strong,
+   --accent-fill, --accent-soft. */
+
+:root[data-accent="graphite"] {
+  --accent: #5b6472;
+  --accent-strong: #3d4451;
+  --accent-fill: #4a5260;
+  --accent-soft: #eceef2;
+}
+
+:root[data-theme="dark"][data-accent="graphite"] {
+  --accent: #9aa4b4;
+  --accent-strong: #b8c0cc;
+  --accent-fill: #6b7482;
+  --accent-soft: #1c2027;
+}
+
+:root[data-accent="forest"] {
+  --accent: #2f8f5b;
+  --accent-strong: #1f6b43;
+  --accent-fill: #2a8052;
+  --accent-soft: #e7f5ed;
+}
+
+:root[data-theme="dark"][data-accent="forest"] {
+  --accent: #5fc790;
+  --accent-strong: #86d8ac;
+  --accent-fill: #34a06a;
+  --accent-soft: #14281e;
+}
+
+:root[data-accent="wine"] {
+  --accent: #a83a4d;
+  --accent-strong: #85283a;
+  --accent-fill: #993244;
+  --accent-soft: #f7e9ec;
+}
+
+:root[data-theme="dark"][data-accent="wine"] {
+  --accent: #e08a98;
+  --accent-strong: #eda9b4;
+  --accent-fill: #c25567;
+  --accent-soft: #2a171c;
+}
+
+:root[data-accent="indigo"] {
+  --accent: #5357c9;
+  --accent-strong: #3b3fa5;
+  --accent-fill: #4a4ebd;
+  --accent-soft: #ebeaff;
+}
+
+:root[data-theme="dark"][data-accent="indigo"] {
+  --accent: #9d9dff;
+  --accent-strong: #b3b3ff;
+  --accent-fill: #6f6fe0;
+  --accent-soft: #1e1c33;
+}
+
+:root[data-accent="warm-paper"] {
+  --accent: #b5762a;
+  --accent-strong: #8f5a1c;
+  --accent-fill: #a86c24;
+  --accent-soft: #f8efe2;
+}
+
+:root[data-theme="dark"][data-accent="warm-paper"] {
+  --accent: #e0b071;
+  --accent-strong: #edc79a;
+  --accent-fill: #c98f45;
+  --accent-soft: #2a2116;
+}
+
+/* ── 画布束色（data-canvas）─────────────────────────────────────────────
+   四束渐变画布在偏好面板里选，值落在 <html data-canvas="…">，写法照上面
+   data-accent 那一节：默认那束（aurora）不写覆盖块，:root 里的
+   --canvas-wash: var(--canvas-wash-aurora) 就是它；深浅两档只换原语，
+   覆盖块本身把束名翻译成原语引用，所以变量替换发生在取值时——同一块在夜色下
+   自动取夜版，不需要 :root[data-theme="dark"][data-canvas] 的成对写法。
+
+   束色不是随便调的好看：每束都过了两条实测下限才算落地（浅档最暗标 ≥ rgb(207,
+   224,246) 的亮度 0.732；深档每一标 ≤ #22190f 的 0.0087）。design/audit.js 直接
+   从渲染出来的 background-image 里解析色标再算对比，换束时重跑一次就能守住。 */
+
+:root[data-canvas="meadow"] {
+  --canvas-wash: var(--canvas-wash-meadow);
+  --canvas-glow: var(--canvas-glow-meadow);
+}
+
+:root[data-canvas="orchid"] {
+  --canvas-wash: var(--canvas-wash-orchid);
+  --canvas-glow: var(--canvas-glow-orchid);
+}
+
+:root[data-canvas="slate"] {
+  --canvas-wash: var(--canvas-wash-slate);
+  --canvas-glow: var(--canvas-glow-slate);
+}
+
+/* ── 画布选择卡（偏好面板）──────────────────────────────────────────────
+   色卡直接拿本节的原语上色，所以它跟着 data-theme 换深浅、跟着 --canvas-wash-*
+   改预览，面板里不再抄一份渐变字面量。卡片本身是凸面玻璃（--control-glass 一组），
+   选中态复用阶段格打开时的那套主色描边：界面里"当前选中的东西"只有一种说法。 */
+.canvas-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+.canvas-theme-card {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--control-glass);
+  border: 1px solid var(--control-glass-edge);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--control-glass-shadow);
+  text-align: start;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+.canvas-theme-card:hover {
+  border-color: var(--field-glass-hover-edge);
+}
+.canvas-theme-card[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  box-shadow:
+    var(--control-glass-inset),
+    0 1px 2px color-mix(in srgb, var(--accent) 18%, transparent),
+    0 8px 20px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.canvas-theme-card:focus-visible {
+  outline: none;
+  box-shadow:
+    var(--focus-ring),
+    var(--control-glass-shadow);
+}
+.canvas-theme-card__wash {
+  display: block;
+  height: 54px;
+  border-radius: var(--radius-lg);
+  /* 色卡落在近白的面板上时，浅色渐变自己顶不出边界，需要一条比纸深的发丝线；
+     这跟画布上的用法相反（画布上鬓发线是弱白接光），所以不复用 --sheet-edge。 */
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.canvas-theme-card--aurora .canvas-theme-card__wash {
+  background: var(--canvas-glow-aurora), var(--canvas-wash-aurora);
+}
+.canvas-theme-card--meadow .canvas-theme-card__wash {
+  background: var(--canvas-glow-meadow), var(--canvas-wash-meadow);
+}
+.canvas-theme-card--orchid .canvas-theme-card__wash {
+  background: var(--canvas-glow-orchid), var(--canvas-wash-orchid);
+}
+.canvas-theme-card--slate .canvas-theme-card__wash {
+  background: var(--canvas-glow-slate), var(--canvas-wash-slate);
+}
+.canvas-theme-card__label {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--fw-semibold);
+}
+.canvas-theme-card[aria-pressed="true"] .canvas-theme-card__label {
+  color: var(--text);
+}
+/* 背景图这一行：缩略图靠右让位给按钮组，两者都落在同一基线上。
+   只用现成的 .button-group 和 8px 间距，不新造控件尺寸。 */
+.canvas-photo-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+/* 背景图预览：同一个槽位，有图时显示缩略图，没图时显示"虚线待填"的提示面。
+   图不走行内样式——applyCanvas 把 url() 写在 <html> 的 --canvas-photo-src 上，
+   这里继承过来就行，偏好面板里不再出现第二处把用户字符串拼进 CSS 的地方。 */
+.canvas-photo-preview {
+  width: 96px;
+  height: 54px;
+  flex: none;
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-muted);
+  background-image: var(--canvas-photo-src, none);
+  background-position: center;
+  background-size: cover;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.canvas-photo-preview--empty {
+  background-image: none;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+/* 蒙纱拉轴。滑块只回答"压多少"，两端注脚才说清"往哪边走会怎样"，所以贴着滑块左右
+   端点排（space-between），而不是居中。 */
+.canvas-veil-input {
+  margin-top: var(--space-7);
+}
+.canvas-veil-scale {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-5);
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+}
+/* 掉到安全线以下时的代价说明。用 warning 不用 danger：这是用户主动选的取舍，不是出错。
+   字号跟面板里的正文一档（用户：设置里的字太小），不再是提示级的小字。
+   选择器要多带一层 .preference-section：.canvas-veil-hint 是 (0,1,0)，而面板里的
+   `.preference-section p` 是 (0,1,1)，会反过来吃掉这里的颜色与间距。 */
+.preference-section .canvas-veil-hint {
+  padding: var(--space-5);
+  margin: var(--space-7) 0 0;
+  font-size: var(--text-base);
+  line-height: var(--leading-ui);
+  color: var(--warning-strong);
+  background: color-mix(in srgb, var(--warning) 8%, transparent);
+  border-left: 3px solid var(--warning);
+}

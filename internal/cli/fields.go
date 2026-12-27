@@ -87,6 +87,7 @@ var feedFields = patchTable{
 	"refresh_policy":           fieldString,
 	"refresh_interval_minutes": fieldInt,
 	"hide_from_timeline":       fieldBool,
+	"supplement_enabled":       fieldBool,
 	"position":                 fieldInt,
 }
 

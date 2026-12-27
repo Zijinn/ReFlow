@@ -320,3 +320,29 @@ func TestResearchPaperFieldValidation(t *testing.T) {
 		t.Fatal("migration CHECK should reject a negative submission_count")
 	}
 }
+
+func TestResearchTextPatchUsesOneValidatedFieldList(t *testing.T) {
+	db := newResearchTestDB(t)
+	ctx := context.Background()
+	p, err := CreateResearchPaper(ctx, db, domain.DefaultProfileID, domain.ResearchPaper{Kind: domain.ResearchKindResearch, Title: "untouched"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, blank, journal, count := "first", "", "local journal", 3
+	got, err := UpdateResearchPaper(ctx, db, domain.DefaultProfileID, p.ID, domain.ResearchPaperPatch{Notes: &first, Journal: &journal, SetCitations: true, Citations: &count})
+	if err != nil || got.Journal != journal || got.Notes != first || got.Citations == nil || *got.Citations != count {
+		t.Fatalf("assigned fields %v %v", got, err)
+	}
+	long := strings.Repeat("文", researchTextLimit+1)
+	if _, err = UpdateResearchPaper(ctx, db, domain.DefaultProfileID, p.ID, domain.ResearchPaperPatch{Notes: &blank, Journal: &long}); err == nil {
+		t.Fatal("invalid journal accepted")
+	}
+	got, err = GetResearchPaper(ctx, db, domain.DefaultProfileID, p.ID)
+	if err != nil || got.Notes != first {
+		t.Fatal("partial patch committed", err)
+	}
+	got, err = UpdateResearchPaper(ctx, db, domain.DefaultProfileID, p.ID, domain.ResearchPaperPatch{Notes: &blank, SetCitations: true})
+	if err != nil || got.Title != "untouched" || got.Notes != "" || got.Journal != journal || got.Citations != nil {
+		t.Fatalf("empty vs absent: %v %v", got, err)
+	}
+}

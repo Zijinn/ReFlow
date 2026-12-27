@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/Zijinn/ReFlow/internal/domain"
@@ -79,6 +78,15 @@ func RestoreLibrarySnapshot(ctx context.Context, db *sql.DB, document BackupDocu
 		return errors.New("unsupported ReFlow library snapshot format")
 	}
 	document = UpgradePortableDocument(document)
+	if err := validateSnapshot(ctx, db, document); err != nil {
+		return err
+	}
+	return restoreLibrary(ctx, db, "library snapshot", func(tx *sql.Tx) error {
+		return restoreSnapshotRows(ctx, tx, document)
+	})
+}
+
+func validateSnapshot(ctx context.Context, db *sql.DB, document BackupDocument) error {
 	var currentSchema int
 	if err := db.QueryRowContext(ctx, "SELECT COALESCE(MAX(version), 0) FROM schema_migrations").Scan(&currentSchema); err != nil {
 		return fmt.Errorf("read current schema version: %w", err)
@@ -111,21 +119,10 @@ func RestoreLibrarySnapshot(ctx context.Context, db *sql.DB, document BackupDocu
 		}
 	}
 
-	connection, err := db.Conn(ctx)
-	if err != nil {
-		return fmt.Errorf("acquire snapshot restore connection: %w", err)
-	}
-	defer connection.Close()
-	if _, err := connection.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
-		return fmt.Errorf("disable foreign keys for snapshot restore: %w", err)
-	}
-	defer reenableRestoreForeignKeys(connection)
-	tx, err := connection.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin snapshot restore: %w", err)
-	}
-	defer tx.Rollback()
+	return nil
+}
 
+func restoreSnapshotRows(ctx context.Context, tx *sql.Tx, document BackupDocument) error {
 	for index := len(librarySnapshotTables) - 1; index >= 0; index-- {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM "+quoteIdentifier(librarySnapshotTables[index])); err != nil {
 			return fmt.Errorf("clear snapshot table %s: %w", librarySnapshotTables[index], err)
@@ -139,27 +136,9 @@ func RestoreLibrarySnapshot(ctx context.Context, db *sql.DB, document BackupDocu
 		if !sameStrings(currentColumns, table.Columns) {
 			return fmt.Errorf("snapshot table %q columns do not match the current schema", table.Name)
 		}
-		if len(table.Rows) == 0 {
-			continue
-		}
-		quotedColumns := make([]string, len(table.Columns))
-		placeholders := make([]string, len(table.Columns))
-		for index, column := range table.Columns {
-			quotedColumns[index] = quoteIdentifier(column)
-			placeholders[index] = "?"
-		}
-		statement := "INSERT INTO " + quoteIdentifier(table.Name) + " (" + strings.Join(quotedColumns, ",") + ") VALUES (" + strings.Join(placeholders, ",") + ")"
-		for _, row := range table.Rows {
-			values := make([]any, len(row))
-			for index, value := range row {
-				decoded, decodeErr := value.decode()
-				if decodeErr != nil {
-					return fmt.Errorf("decode %s row: %w", table.Name, decodeErr)
-				}
-				values[index] = decoded
-			}
-			if _, err := tx.ExecContext(ctx, statement, values...); err != nil {
-				return fmt.Errorf("restore snapshot table %s: %w", table.Name, err)
+		if table.rowCount() > 0 {
+			if err := insertBackupTable(ctx, tx, table, nil); err != nil {
+				return err
 			}
 		}
 	}
@@ -187,35 +166,6 @@ func RestoreLibrarySnapshot(ctx context.Context, db *sql.DB, document BackupDocu
 		WHERE NOT EXISTS (SELECT 1 FROM entries e WHERE e.id = zotero_exports.entry_id);
 	`); err != nil {
 		return fmt.Errorf("clean local snapshot references: %w", err)
-	}
-	if err := sanitizeRestoredPreferences(ctx, tx); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM entries_fts"); err != nil {
-		return fmt.Errorf("clear search index: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO entries_fts (entry_id, title, author, summary, plain_text)
-		SELECT e.id, e.title, COALESCE(e.author, ''), COALESCE(e.summary, ''),
-			COALESCE(NULLIF(ec.readability_text, ''), ec.plain_text, '')
-			FROM entries e LEFT JOIN entry_contents ec ON ec.entry_id = e.id`); err != nil {
-		return fmt.Errorf("rebuild search index: %w", err)
-	}
-	if err := clearTaskImportReceipts(ctx, tx); err != nil {
-		return err
-	}
-	violations, err := countForeignKeyViolations(ctx, tx)
-	if err != nil {
-		return err
-	}
-	if violations > 0 {
-		return fmt.Errorf("library snapshot restore would leave %d foreign key violations", violations)
-	}
-	if err := advanceLibraryEpoch(ctx, tx); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit snapshot restore: %w", err)
 	}
 	return nil
 }

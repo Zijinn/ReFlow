@@ -1,0 +1,687 @@
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  min-width: 320px;
+  min-height: 100%;
+  margin: 0;
+}
+body {
+  min-height: 100dvh;
+  overflow: hidden;
+  /* 全站默认行距必须落在这里，否则标尺只是"愿意写的角色才用"的建议：
+     实测未声明 line-height 的元素一路继承初值 normal，而 -apple-system 的 normal
+     给 11px 标签 1.18、给 21px 字标 1.14——字号越小行距反而越紧，正好和"行距与
+     字号成反比"的设计规则相反，也和设计里的任何一档都不相等。ui 是 11–16px 标签
+     这一族的角色（占未声明元素的绝大多数），更大字号的角色（字标、标题、正文、
+     阅读面）各自显式挂自己的档位，不靠这条兜底。 */
+  line-height: var(--leading-ui);
+  background: var(--canvas);
+  color: var(--text);
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  letter-spacing: 0;
+}
+button,
+a {
+  color: inherit;
+}
+/* 交互族的过渡地板。审计在工作台 37 个可交互元素里数出 7 个、设置面板 62 个里数出 22 个
+   是硬切的——悬停/按压的反馈确实写了，但没有 transition，状态一步到位，
+   读起来像界面闪了一下而不是回应。逐条补会漏（下一批新控件还是硬切），所以这里给
+   元素类型本身铺一层地板，四类会变的属性各自守住自己的时长档：
+   颜色/边框/底面走 --dur-fast（100ms，瞬时反馈不该拖成动画），阴影走 --dur-base——
+   阴影是深度表达，100ms 内一张卡片"陷下去"会被看成渲染故障而不是状态。
+   特异度只有 (0,0,1)，任何自己写了 transition 的类规则都按属性覆盖它（下面的
+   .skip-link、.button、9595 那组交互打磨都在这么用），所以这层不会把既有节奏改平。
+   prefers-reduced-motion 由 6507 那条 * 规则整族掐掉，这里不需要再分支。 */
+a,
+button,
+select,
+input,
+textarea,
+[role="button"] {
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-base) var(--ease);
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+a:focus-visible {
+  /* 和 --focus-ring 的实心层同一档色、同一粗细：outline 这一族没有柔光外圈，
+     但"2px 实心 accent-strong"是共用的那一句，焦点在整个 app 里长成同一个东西。
+     原来这里用 --accent（最坏 3.76:1），换 strong 档后最坏 5.76:1。 */
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+button:active:not(:disabled) {
+  transform: scale(var(--press-scale));
+  transition: transform var(--dur-fast) var(--ease);
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.52;
+}
+
+.skip-link {
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top));
+  left: max(8px, env(safe-area-inset-left));
+  z-index: var(--z-toast);
+  padding: var(--space-4) var(--space-5);
+  color: var(--surface-raised);
+  text-decoration: none;
+  background: var(--accent-strong);
+  border-radius: var(--radius-control);
+  transform: translateY(-160%);
+  /* 跳转链接的唯一反馈就是"滑进画面"，没有这一条它就是凭空出现/消失的一闪
+     （审计点的 7 个硬切元素之一）。地板那层不含 transform，所以在这里单补：
+     --dur-base 而不是 fast，160% 的位移在 100ms 里读起来像弹出而不是到达。 */
+  transition: transform var(--dur-base) var(--ease);
+}
+.skip-link:focus {
+  transform: translateY(0);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: calc(var(--space-1) * -1);
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── 滚动条：内嵌外观 + 空闲隐藏，滚动才显形 ──────────────────────────────────
+   10px 的槽里只画 4px 的圆角胶囊：3px 透明描边配 background-clip: padding-box 把滑块从
+   两边各让开 3px，轨道再保持透明，于是它读起来是浮在内容之上的一枚控件，而不是把内容
+   挤窄、顶到窗口右缘的那条硬边；::-webkit-scrollbar-button 一并撤掉，上下箭头那两段方块
+   是"违和"的另一半。槽位始终保留（不用已废弃的 overflow: overlay，也不动 scrollbar-gutter），
+   显隐之间只有颜色在变，table-layout: fixed 的列宽量不到任何抖动。
+   "在滚"由 lib/scroll-reveal.ts 表达：它在 window 上开一个捕获阶段的 scroll 监听，滚到谁
+   就给谁写 data-scrolling="true"，停手 700ms 后摘掉。CSS 只认这个属性，JS 不直接改样式、
+   也不用知道页面上有哪些滚动容器；新增一个时把选择器补进下面几组。属性选择器把权重抬到
+   (0,2,0)，稳压各组件自己 (0,1,0) 的静止档，所以这一节放在文件前部也不会被后面的规则盖
+   回去。颜色不加 transition：WebKit 的 ::-webkit-scrollbar-* 对过渡支持不可靠，
+   scrollbar-color 本身又根本不可动画，硬切一次到位，密集表格里也正好符合"不抖动"那条要求。
+   两套写法不能同时落在同一个滚动容器上：scrollbar-width / scrollbar-color 只要计算值不是
+   auto，引擎就把整族 ::-webkit-scrollbar 作废（WebKit 26.2 的发布说明直接写着"该弃用它们
+   了"）。Safari 26.0–26.1 是最坏的一档——它认 scrollbar-width（伪元素就此作废）却还没有
+   scrollbar-color（没有替代的隐藏手段），于是得到一条永远藏不住、又方又顶边的灰杠，正是
+   用户圈出来的那一条。所以内嵌档只写伪元素，标准属性关进下面的 @supports 只给 Gecko：
+   伪元素族不支持的引擎拿到的仍然是细、静止透明、滚才显形的槽，只是没有圆角。
+   只有本来就常驻一条槽的容器才进内嵌档（.wb-main / .reader-scroll /
+   .subscription-scroll / .timeline-scroll / .auto-tag-scope-list / .ai-chat__messages）：
+   凭空给别的容器补一条 ::-webkit-scrollbar-thumb 会把它从 overlay 切成自定义滚动条、从此
+   常驻占掉一条槽。这六条本来就常驻——前三条由自身布局决定，后三条由它们各自的
+   scrollbar-width: thin 决定，而 thin 一旦写上就等于宣告"这条槽一直占着位"，却只换来一条
+   系统灰杠：WebKit 认 scrollbar-width（伪元素就此作废）却还不支持 scrollbar-color 的那些
+   版本，连"静止透明"都实现不了，正是用户圈出来的那一条。所以它们并进这一族，标准属性退到
+   下面的 @supports 只留给 Gecko。
+   故意整条藏起来的（.wb-nav、.wb-table .wb-notes-input、.sidebar .subscription-scroll、
+   .app-shell--reader-open .timeline-scroll）走的是 scrollbar-width: none 加
+   ::-webkit-scrollbar { display: none }：槽根本不存在，给滑块上色复活不了它，而它们的
+   选择器权重也仍然压得住这里的伪元素规则。 */
+.wb-main::-webkit-scrollbar,
+.reader-scroll::-webkit-scrollbar,
+.subscription-scroll::-webkit-scrollbar,
+.timeline-scroll::-webkit-scrollbar,
+.auto-tag-scope-list::-webkit-scrollbar,
+.ai-chat__messages::-webkit-scrollbar {
+  width: var(--scroll-slot);
+  height: var(--scroll-slot);
+}
+.wb-main::-webkit-scrollbar-thumb,
+.reader-scroll::-webkit-scrollbar-thumb,
+.subscription-scroll::-webkit-scrollbar-thumb,
+.timeline-scroll::-webkit-scrollbar-thumb,
+.auto-tag-scope-list::-webkit-scrollbar-thumb,
+.ai-chat__messages::-webkit-scrollbar-thumb {
+  background: transparent;
+  border: var(--scroll-inset) solid transparent;
+  border-radius: var(--radius-full);
+  background-clip: padding-box;
+}
+.wb-main::-webkit-scrollbar-track,
+.reader-scroll::-webkit-scrollbar-track,
+.subscription-scroll::-webkit-scrollbar-track,
+.timeline-scroll::-webkit-scrollbar-track,
+.auto-tag-scope-list::-webkit-scrollbar-track,
+.ai-chat__messages::-webkit-scrollbar-track {
+  background: transparent;
+}
+.wb-main::-webkit-scrollbar-button,
+.reader-scroll::-webkit-scrollbar-button,
+.subscription-scroll::-webkit-scrollbar-button,
+.timeline-scroll::-webkit-scrollbar-button,
+.auto-tag-scope-list::-webkit-scrollbar-button,
+.ai-chat__messages::-webkit-scrollbar-button {
+  display: none;
+}
+
+.wb-main[data-scrolling="true"]::-webkit-scrollbar-thumb,
+.reader-scroll[data-scrolling="true"]::-webkit-scrollbar-thumb,
+.subscription-scroll[data-scrolling="true"]::-webkit-scrollbar-thumb,
+.timeline-scroll[data-scrolling="true"]::-webkit-scrollbar-thumb,
+.auto-tag-scope-list[data-scrolling="true"]::-webkit-scrollbar-thumb,
+.ai-chat__messages[data-scrolling="true"]::-webkit-scrollbar-thumb {
+  background-color: var(--scroll-thumb);
+}
+.wb-main[data-scrolling="true"]::-webkit-scrollbar-thumb:hover,
+.reader-scroll[data-scrolling="true"]::-webkit-scrollbar-thumb:hover,
+.subscription-scroll[data-scrolling="true"]::-webkit-scrollbar-thumb:hover,
+.timeline-scroll[data-scrolling="true"]::-webkit-scrollbar-thumb:hover,
+.auto-tag-scope-list[data-scrolling="true"]::-webkit-scrollbar-thumb:hover,
+.ai-chat__messages[data-scrolling="true"]::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scroll-thumb-strong);
+}
+
+/* 没有这一族伪元素的引擎（Gecko）只能走标准属性；包进 @supports 是为了不让它在
+   Blink/WebKit 上把上面那族废掉，理由见本节开头。 */
+@supports not selector(::-webkit-scrollbar) {
+  .wb-main,
+  .reader-scroll,
+  .subscription-scroll,
+  .timeline-scroll,
+  .auto-tag-scope-list,
+  .ai-chat__messages {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  .wb-main[data-scrolling="true"],
+  .reader-scroll[data-scrolling="true"],
+  .subscription-scroll[data-scrolling="true"],
+  .timeline-scroll[data-scrolling="true"],
+  .auto-tag-scope-list[data-scrolling="true"],
+  .ai-chat__messages[data-scrolling="true"] {
+    scrollbar-color: var(--scroll-thumb) transparent;
+  }
+}
+
+.app-shell {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--sidebar-width) var(--timeline-width) minmax(390px, 1fr);
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.bootstrap-state {
+  display: flex;
+  width: 100%;
+  min-height: 100dvh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-12);
+  color: var(--text);
+  text-align: center;
+  background: var(--canvas);
+}
+.bootstrap-state__icon {
+  width: 36px;
+  height: 36px;
+  margin-bottom: var(--space-9);
+  color: var(--accent);
+}
+.bootstrap-state h1 {
+  margin: 0;
+  font-size: var(--text-2xl);
+}
+.bootstrap-state p {
+  max-width: 44ch;
+  margin: var(--space-5) 0 var(--space-10);
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+  line-height: var(--leading-ui);
+}
+
+.pane-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: var(--z-overlay);
+  width: 9px;
+  padding: 0;
+  margin: 0;
+  cursor: col-resize;
+  background: transparent;
+  border: 0;
+  touch-action: none;
+}
+.pane-divider::after {
+  position: absolute;
+  left: 4px;
+  width: 1px;
+  content: "";
+  background: color-mix(in srgb, var(--border) 68%, transparent);
+  transition:
+    background var(--dur-fast) var(--ease),
+    width var(--dur-fast) var(--ease);
+}
+.pane-divider:hover::after,
+.pane-divider:focus-visible::after,
+.pane-divider:active::after {
+  background: color-mix(in srgb, var(--accent) 64%, transparent);
+}
+.pane-divider--sidebar {
+  left: calc(var(--sidebar-width) - 4px);
+}
+.pane-divider--timeline {
+  left: calc(var(--sidebar-width) + var(--timeline-width) - 4px);
+}
+.pane-divider:active:not(:disabled) {
+  transform: none;
+}
+
+.sidebar,
+.timeline,
+.reader {
+  min-width: 0;
+  min-height: 0;
+}
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  padding: max(var(--space-6), env(safe-area-inset-top)) var(--space-5) var(--space-5) max(var(--space-5), env(safe-area-inset-left));
+  overflow: hidden;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+}
+.sidebar__header,
+.sidebar__footer,
+.section-heading,
+.pane-header,
+.dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.brand__mark {
+  display: block;
+  flex: 0 0 28px;
+  overflow: hidden;
+  background: #050d25;
+  border-radius: var(--radius-control);
+}
+.brand__mark img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.icon-button {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  padding: 0;
+  place-items: center;
+  color: var(--text-secondary);
+  text-decoration: none;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+/* 图标按钮的悬停/按压一律走透明灰：旧写法用不透明的 --surface-muted，
+   既是实心灰（压在白色侧栏上比选中态还重），又和 .icon-button--active
+   的底色完全相同——悬停当前视图的图标按钮实测 Δlum = 0，毫无回应。
+   选中态要叠一层只能用 background-image，写成 background 简写会把这层冲掉。 */
+.icon-button:hover {
+  color: var(--text);
+  background-color: var(--fill-hover);
+}
+.icon-button:active:not(:disabled) {
+  transform: none;
+  background-color: var(--fill-pressed);
+}
+.icon-button svg {
+  width: 19px;
+  height: 19px;
+}
+.icon-button--small {
+  width: 28px;
+  height: 28px;
+  flex-basis: 28px;
+}
+.icon-button--active {
+  color: var(--accent-strong);
+  background-color: var(--surface-muted);
+}
+.icon-button--active:hover {
+  color: var(--accent-strong);
+  background-color: var(--surface-muted);
+  background-image: linear-gradient(var(--fill-hover), var(--fill-hover));
+}
+.icon-button--active:active:not(:disabled) {
+  color: var(--accent-strong);
+  background-color: var(--surface-muted);
+  background-image: linear-gradient(var(--fill-pressed), var(--fill-pressed));
+}
+
+.search-box {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+  height: 36px;
+  padding: 0 var(--space-5);
+  margin-top: var(--space-7);
+  color: var(--text-tertiary);
+  background: var(--surface-muted);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+}
+.search-box:focus-within {
+  background: var(--surface-raised);
+  border-color: var(--border-strong);
+}
+.search-box svg {
+  width: 17px;
+  height: 17px;
+}
+.search-box input {
+  min-width: 0;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  outline: 0;
+}
+.search-box input::placeholder {
+  color: var(--text-secondary);
+}
+.search-box kbd {
+  padding: var(--space-1) var(--space-3);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+}
+
+.nav-list {
+  display: grid;
+  margin-top: var(--space-6);
+}
+.workspace-segment {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-1);
+  padding: var(--space-2);
+  margin-top: var(--space-6);
+  /* 轨道必须比页面底暗一点：侧栏本身是 --surface-raised 白，透明轨道会让
+     选中胶囊（同一个白）实测 Δlum = 0，选中态只剩一圈描边。玻璃档按半透明灰
+     合成，具体配方见 --segment-track / --segment-track-inset。 */
+  background: var(--segment-track);
+  border: 1px solid var(--segment-track-edge);
+  border-radius: var(--radius-xl);
+}
+.workspace-segment__item {
+  display: flex;
+  min-width: 0;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition:
+    background var(--dur-base) var(--ease),
+    color var(--dur-base) var(--ease),
+    box-shadow var(--dur-base) var(--ease);
+}
+.workspace-segment__item:hover {
+  color: var(--text);
+}
+.workspace-segment__item svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+}
+.workspace-segment__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-segment__item--active {
+  color: var(--segment-pill-ink);
+  background: var(--segment-pill);
+  box-shadow: var(--segment-pill-shadow);
+}
+.nav-item,
+.folder-row,
+.feed-row {
+  position: relative;
+  display: grid;
+  width: 100%;
+  align-items: center;
+  overflow: hidden;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+.nav-item {
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+}
+/* 侧栏行的指针反馈只有一种语言：透明系统灰蒙层，不位移、不缩放。
+   这里历史上叠了 4 份 :hover（不透明 --surface-muted、82% 灰、88% 灰、
+   translateX(1px)），后写的只盖住先写的同属性，行与行其实一直在变。 */
+.nav-item:hover,
+.folder-row:hover,
+.feed-row:hover {
+  color: var(--text);
+  background-color: var(--fill-hover);
+}
+.nav-item:active:not(:disabled),
+.folder-row:active:not(:disabled),
+.feed-row:active:not(:disabled) {
+  background-color: var(--fill-pressed);
+}
+.nav-item--active,
+.folder-row--active,
+.feed-row--active {
+  color: var(--text);
+}
+/* 选中行被悬停：上面的 :hover 与这条同特异度，靠书写顺序压过它；
+   选中底必须重述一遍，否则灰蒙会把蓝色顶掉。灰量叠在 background-image 上。 */
+.nav-item--active:hover,
+.folder-row--active:hover,
+.feed-row--active:hover {
+  background-color: var(--row-selected);
+  background-image: linear-gradient(var(--fill-hover), var(--fill-hover));
+}
+.nav-item--active:active:not(:disabled),
+.folder-row--active:active:not(:disabled),
+.feed-row--active:active:not(:disabled) {
+  background-color: var(--row-selected);
+  background-image: linear-gradient(var(--fill-pressed), var(--fill-pressed));
+}
+/* Accent rail on the leading edge gives the selected row a clear, modern anchor. */
+.nav-item--active::before,
+.folder-row--active::before,
+.feed-row--active::before {
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  width: 3px;
+  height: 55%;
+  content: "";
+  background: var(--accent);
+  border-radius: var(--radius-xs);
+  transform: translateY(-50%);
+}
+.nav-item--active svg,
+.folder-row--active svg {
+  color: var(--accent-strong);
+}
+.nav-item svg {
+  width: 18px;
+  height: 18px;
+}
+.nav-item__count,
+.folder-row__count,
+.feed-row__count {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+.feed-row__alert {
+  display: inline-flex;
+  align-items: center;
+  color: var(--warning-strong);
+  flex-shrink: 0;
+}
+.feed-row__alert svg {
+  width: 13px;
+  height: 13px;
+}
+.subscription-section {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  margin-top: var(--space-9);
+}
+.section-heading {
+  padding: 0 var(--space-2) var(--space-4) var(--space-5);
+}
+.section-heading h2 {
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--text-secondary);
+  text-transform: uppercase;
+}
+.subscription-scroll {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+/* 外观归文件前部"滚动条：内嵌外观 + 空闲隐藏"那一节，这里不再自带一份 8px/2px 的局部
+   配方：同一列在侧栏里被 .sidebar .subscription-scroll 整条藏掉，两套数值只会让"藏"与
+   "露"两种状态下的槽宽对不上。 */
+.library-group {
+  border-bottom: 1px solid var(--border);
+}
+.library-group:last-child {
+  padding-bottom: 0;
+  margin-bottom: 0;
+  border-bottom: 0;
+}
+.library-group h3 {
+  padding: var(--space-2) var(--space-5) var(--space-3);
+  margin: 0;
+  font-size: var(--text-2xs);
+  font-weight: var(--fw-semibold);
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+}
+.folder-row {
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+}
+.folder-row svg {
+  width: 14px;
+  height: 14px;
+}
+.sidebar-tag-mark {
+  display: grid;
+  width: 14px;
+  height: 14px;
+  place-items: center;
+  color: var(--surface-raised);
+  background: var(--accent);
+  border-radius: var(--radius-xs);
+}
+.sidebar-tag-mark svg {
+  width: 10px;
+  height: 10px;
+}
+.folder-row > span:nth-child(2),
+.feed-row__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.feed-list {
+  display: grid;
+  border-top: 1px solid var(--border);
+}
+.feed-row {
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  font-size: var(--text-base);
+}
+.feed-row__mark {
+  position: relative;
+  display: grid;
+  width: 20px;
+  height: 20px;
+  overflow: hidden;
+  place-items: center;
+  font-size: var(--text-2xs);
+  font-weight: var(--fw-bold);
+  color: var(--text-secondary);
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+}
+.feed-row__mark img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: var(--surface-raised);
+}
+.sidebar__footer {
+  flex: 0 0 auto;
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--border);
+}
+.server-state {
+  gap: var(--space-4);
+  min-width: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+.server-state__indicator {
+  background: var(--accent);
+  border-radius: var(--radius-full);
+}
+.server-state__indicator--error {
+  background: var(--danger);
+}

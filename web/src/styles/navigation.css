@@ -1,0 +1,727 @@
+/* High-contrast navigation pass: stronger hierarchy, quieter secondary chrome. */
+.sidebar {
+  background: color-mix(in srgb, var(--glass-sidebar) 72%, var(--surface-muted));
+}
+.brand {
+  gap: var(--space-6);
+}
+.nav-list {
+  gap: var(--space-2);
+  margin-top: var(--space-10);
+}
+.nav-item,
+.folder-row,
+.feed-row {
+  height: 38px;
+  gap: var(--space-5);
+  padding: 0 var(--space-5);
+  font-size: var(--text-base);
+  font-weight: var(--fw-medium);
+  border-radius: var(--radius-lg);
+  transition:
+    color var(--dur-base) var(--ease),
+    background var(--dur-base) var(--ease),
+    box-shadow var(--dur-base) var(--ease),
+    transform var(--dur-base) var(--ease);
+}
+.nav-item--saved {
+  margin-top: var(--space-5);
+}
+.nav-item--active {
+  color: var(--accent-solid-ink);
+  background: var(--accent-solid);
+  box-shadow: 0 7px 16px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.nav-item--active svg {
+  color: var(--accent-solid-ink);
+}
+.nav-item--active .nav-item__count {
+  color: color-mix(in srgb, var(--accent-solid-ink) 84%, transparent);
+}
+.folder-row--active,
+.feed-row--active {
+  color: var(--accent-strong);
+  background: var(--row-selected);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.subscription-section {
+  margin-top: var(--space-10);
+}
+.section-heading {
+  min-height: 32px;
+  padding: 0 var(--space-3) var(--space-4) var(--space-5);
+}
+.section-heading h2,
+.library-group h3,
+.feed-list h3 {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--fw-bold);
+  line-height: var(--leading-ui);
+}
+.section-heading h2,
+.library-group__heading h3,
+.feed-list h3 {
+  padding-left: 0;
+}
+.feed-list h3 {
+  margin-left: var(--space-5);
+}
+.library-group {
+  padding-bottom: var(--space-4);
+  margin-bottom: var(--space-4);
+  border-bottom-color: color-mix(in srgb, var(--border) 82%, transparent);
+}
+.library-group__heading {
+  min-height: 32px;
+  padding-right: var(--space-2);
+  padding-left: var(--space-5);
+}
+.library-group__heading .icon-button {
+  width: 28px;
+  height: 28px;
+  flex-basis: 28px;
+  color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent-soft) 64%, transparent);
+  border-radius: var(--radius-md);
+}
+.library-group__heading .icon-button:hover {
+  background-color: var(--accent-soft);
+}
+/* 与通用 .icon-button:active 同特异度，必须写在后面才压得住（否则按下不动）。 */
+.library-group__heading .icon-button:active:not(:disabled) {
+  background-color: var(--accent-soft);
+  background-image: linear-gradient(var(--fill-pressed), var(--fill-pressed));
+}
+.sidebar-library-empty {
+  display: flex;
+  min-height: 110px;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: var(--space-2) var(--space-1) var(--space-4);
+  color: var(--text-tertiary);
+  font-size: var(--text-base);
+  font-weight: var(--fw-medium);
+  background: color-mix(in srgb, var(--surface-raised) 28%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--border-strong) 72%, transparent);
+  border-radius: var(--radius-xl);
+}
+.sidebar-library-empty svg {
+  width: 24px;
+  height: 24px;
+  color: var(--accent);
+}
+.sidebar-add {
+  min-height: 42px;
+  padding: 0 var(--space-6);
+  color: var(--accent-solid-ink);
+  font-size: var(--text-base);
+  font-weight: var(--fw-semibold);
+  background: var(--accent-solid);
+  border: 0;
+  border-radius: var(--radius-xl);
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+/* hover 方向统一到 --accent-solid-hover：这里原来是往 #173f9a 压暗，
+   而 .button--primary 是提亮，同一件事两种反应。 */
+.sidebar-add:hover {
+  color: var(--accent-solid-ink);
+  background: var(--accent-solid-hover);
+  box-shadow: 0 10px 22px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.sidebar-add kbd {
+  color: color-mix(in srgb, var(--accent-solid-ink) 72%, transparent);
+  background: transparent;
+  border: 0;
+}
+.sidebar__footer {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  padding: var(--space-6) var(--space-5) 0;
+  border-top-color: color-mix(in srgb, var(--border) 76%, transparent);
+}
+.server-state {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--text-2xs);
+  font-weight: var(--fw-medium);
+}
+.server-state__indicator {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+/* 筛选轨就是全站那一条"凹陷轨道"：配方一律走 --segment-track*，不在这里按
+   surface-muted 另调一份中性灰井——灰面当深度线索是这一轮要消掉的东西，而侧栏
+   分段器、时间线筛选轨、AI 档位轨必须是同一次合成。
+   原来这里写着 background/border/box-shadow 三条自定义配方，而它后面还有一条同特异度的
+   .timeline-filterbar__scopes 规则把这三条全部顶掉（同选择器写在后面取胜）：真正生效的
+   只有 gap/padding/radius，其余是死声明。边框颜色与内投影由文件末尾那条"玻璃轨道统一"
+   规则（.workspace-segment / .ai-mode-tabs / .timeline-filterbar__scopes / .wb-view-switch）
+   一次性给到，所以这里只写轨道本身。 */
+.timeline-filterbar__scopes {
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background: var(--segment-track);
+  border: 1px solid var(--segment-track-edge);
+  border-radius: var(--radius-xl);
+}
+.filter-chip {
+  height: 30px;
+  padding: 0 var(--space-7);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--fw-semibold);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+}
+.filter-chip:hover {
+  color: var(--text);
+  background: var(--fill-hover);
+}
+/* 选中的筛选泡是实心主色面：字/底用 --accent-solid 那一对，深色模式自动换档。
+   这里曾有一份 :root[data-theme="dark"] 的同选择器复制，只把 --accent-fill +
+   #fff 又写了一遍（深色实测 2.80–4.72:1）。必须写在上面那条 .filter-chip
+   重述之后——同特异度靠文件顺序，写早了会被盖掉。
+   光晕从 --accent 派生：原来写死 rgb(48 102 217)，切到 wine / warm-paper
+   就变成"蓝色发光的红泡"。 */
+.filter-chip--active {
+  color: var(--accent-solid-ink);
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+  box-shadow: 0 4px 10px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.filter-chip--active:hover {
+  background: var(--accent-solid-hover);
+  border-color: var(--accent-solid-hover);
+}
+
+@media (max-width: 620px) {
+  .filter-chip {
+    min-width: 62px;
+    flex: 1;
+    padding: 0 var(--space-5);
+    font-size: var(--text-xs);
+  }
+}
+
+/* Sidebar brand alignment: Heiti text, an unframed lockup. 侧栏曾经私藏过
+   --sidebar-blue: #245fba / --sidebar-blue-soft: #e9f1ff 两个令牌，但选中行的
+   最终样式早已被下面 .sidebar .feed-row--active 那一版（走 --accent-soft）覆盖，
+   私有色只剩下"文件夹图标 + 悬停文字"两处仍然写死蓝色——切到 wine / forest 主题
+   时全应用变色、唯独这里仍是蓝。所以删令牌、两处改回主色体系。 */
+.sidebar {
+  background: var(--surface-raised);
+}
+.sidebar__header {
+  padding: 0 var(--space-4);
+  margin-bottom: var(--space-3);
+  border-radius: 0;
+}
+.brand {
+  gap: var(--space-5);
+}
+.brand__mark {
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-lg);
+}
+.sidebar .folder-row,
+.sidebar .feed-row {
+  color: var(--text);
+}
+
+/* Keep the reading measure tidy while allowing prose to align at both edges. */
+.reader--article .article-header__summary,
+/* Left-aligned: justification without hyphenation opens uneven word gaps, and
+   inter-word has no effect on CJK runs that lack spaces. */
+.reader--article .article-content {
+  text-align: start;
+}
+
+.sidebar .folder-tree-row .folder-row > svg {
+  color: var(--accent-strong);
+}
+
+/* Final chrome pass: use tonal separation instead of hard vertical rules. */
+.sidebar {
+  border-right-color: transparent;
+  box-shadow: none;
+}
+.sidebar::before {
+  border-right: 0;
+}
+.app-shell--reader-open .timeline {
+  background: color-mix(in srgb, var(--surface-muted) 32%, var(--canvas));
+}
+.app-shell--reader-open .reader {
+  border-left-color: color-mix(in srgb, var(--border) 34%, transparent);
+}
+/* 侧栏与内容区之间留一条柔和鬓发线。旧写法把 ::after 涂成 transparent、
+   又把 .sidebar 的右边框一起抹掉，于是这条可拖动的边界完全没有提示；
+   整幅 1px 实线又太硬，会把玻璃轨道和字标切成两格。取中间档：两端淡出 +
+   0.5px 虚化，压在白纸上合成约 10% 黑，和 macOS separatorColor 同一量。
+   线从 56px 起：上面那段是红绿灯拖拽区，不该被竖线穿过。 */
+.pane-divider::after {
+  top: 56px;
+  bottom: 24px;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    color-mix(in srgb, var(--border-strong) 92%, transparent) 14%,
+    color-mix(in srgb, var(--border-strong) 92%, transparent) 86%,
+    transparent
+  );
+  filter: blur(0.5px);
+}
+/* 悬停/聚焦/拖动时才换成实心主色，作为"这里能拖"的反馈。走 strong 档：
+   --accent 46% 压在白纸上只有 1.6:1，担不起状态指示器（WCAG 1.4.11 要 3:1）。 */
+.pane-divider:hover::after,
+.pane-divider:focus-visible::after,
+.pane-divider:active::after {
+  width: 2px;
+  left: 3px;
+  background: color-mix(in srgb, var(--accent-strong) 72%, transparent);
+  border-radius: var(--radius-xs);
+  filter: none;
+}
+/* 高对比度偏好下取消柔化：整幅实心线。上面这条鬓发线在层叠里排在
+   @media (prefers-contrast: more) 之后，同优先级会把那条规则直接吃掉，
+   所以这里必须重述一遍，而不是指望 6000 行处那条。 */
+@media (prefers-contrast: more) {
+  .pane-divider::after {
+    top: 0;
+    bottom: 0;
+    background: var(--border-strong);
+    filter: none;
+  }
+}
+.app-shell--reader-open .ai-workbench__quick {
+  top: max(72px, calc(env(safe-area-inset-top) + 62px));
+  right: max(22px, env(safe-area-inset-right));
+  bottom: auto;
+}
+@media (max-width: 900px) {
+  .app-shell--reader-open .ai-workbench__quick {
+    top: auto;
+    right: max(14px, env(safe-area-inset-right));
+    bottom: max(14px, env(safe-area-inset-bottom));
+  }
+}
+
+/* Final brand lockup override. */
+.sidebar__header {
+  min-height: 52px;
+  padding-right: var(--space-4);
+  padding-left: var(--space-4);
+}
+.brand {
+  gap: var(--space-6);
+  min-height: 46px;
+}
+.brand__mark {
+  width: 42px;
+  height: 42px;
+  flex-basis: 42px;
+  border-radius: var(--radius-xl);
+}
+.brand__name {
+  font-size: var(--text-2xl);
+  font-weight: var(--fw-bold);
+  /* 21px 走 display 档：和同字号的 .preferences-header h2 / .wb-cal-head h2 同一行距，
+     也让 body 的 ui 默认值不至于把字标的行盒撑到 30px。字标在 .brand 的 min-height:46
+     里垂直居中，所以这一档只决定字形自身的行盒，不改侧栏顶栏高度。 */
+  line-height: var(--leading-display);
+  /* 字标是 21px 的拉丁，落在 title 档上——同字号的 .preferences-header h2 /
+     .wb-cal-head h2 都在吃负字距，只有它写着 normal，两栏摆在一起就是字标比旁边松一格。
+     这里不套 :lang(en)：品牌名永远是 "ReFlow"，不会被翻成中文。 */
+  letter-spacing: var(--tracking-title);
+}
+.subscription-section {
+  margin-top: var(--space-7);
+}
+.library-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 28px;
+  padding: 0 var(--space-2) var(--space-2) var(--space-5);
+}
+.library-toolbar h2 {
+  flex: 1;
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+}
+.library-toolbar .icon-button {
+  width: 24px;
+  height: 24px;
+  flex-basis: 24px;
+}
+.library-toolbar .icon-button svg {
+  width: 15px;
+  height: 15px;
+}
+.library-group--tree {
+  padding-bottom: var(--space-2);
+  margin-bottom: var(--space-2);
+  border-bottom: 0;
+}
+.folder-tree-row .folder-row {
+  font-size: var(--text-md);
+}
+.folder-tree-row .folder-row__count {
+  font-size: var(--text-sm);
+}
+.feed-row--nested {
+  width: 100%;
+  font-size: var(--text-md);
+}
+.feed-row--nested .feed-row__title {
+  min-width: 0;
+}
+.sidebar__footer {
+  padding-top: var(--space-4);
+  margin-top: var(--space-3);
+}
+.sidebar .subscription-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.sidebar .subscription-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Native source-list treatment: prominent favicons, quiet counts, minimal chrome. */
+.sidebar {
+  background: color-mix(in srgb, var(--surface-muted) 68%, var(--glass-sidebar));
+}
+.library-toolbar h2,
+.library-group h3 {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--fw-semibold);
+}
+.folder-tree {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.folder-tree--drop-target {
+  background: color-mix(in srgb, var(--accent-soft) 55%, transparent);
+  border-radius: var(--radius-md);
+  outline: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: -3px;
+}
+.folder-tree-row,
+.feed-tree-row {
+  min-height: 36px;
+}
+.folder-tree-row,
+.feed-row--nested {
+  position: relative;
+}
+.library-drop-target--before::before,
+.library-drop-target--after::after {
+  position: absolute;
+  z-index: var(--z-raised);
+  right: 6px;
+  left: 6px;
+  height: 2px;
+  pointer-events: none;
+  content: "";
+  background: var(--accent);
+  border-radius: var(--radius-xs);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--surface-raised) 82%, transparent);
+}
+.library-drop-target--before::before {
+  top: -1px;
+}
+.library-drop-target--after::after {
+  bottom: -1px;
+}
+.library-drop-target--inside > .folder-row,
+.feed-row--nested.library-drop-target--inside {
+  background: color-mix(in srgb, var(--accent-soft) 78%, var(--surface-raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+.folder-tree-row .folder-row,
+.feed-row--nested {
+  height: 36px;
+  gap: var(--space-6);
+  font-size: var(--text-lg);
+  font-weight: var(--fw-semibold);
+  border-radius: var(--radius-sm);
+}
+.folder-tree-row .folder-row {
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+}
+.folder-tree-row .folder-row > svg {
+  width: 17px;
+  height: 17px;
+  color: var(--text-secondary);
+}
+.folder-tree-row .folder-row__count,
+.feed-row--nested .feed-row__count {
+  color: var(--text-tertiary);
+  font-size: var(--text-md);
+  font-weight: var(--fw-medium);
+}
+.feed-row--nested {
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+}
+.feed-row--nested .feed-row__mark {
+  width: 24px;
+  height: 24px;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  background: color-mix(in srgb, var(--surface-raised) 76%, var(--surface-muted));
+  border-color: color-mix(in srgb, var(--border-strong) 58%, transparent);
+  border-radius: var(--radius-sm);
+}
+.feed-row--nested .feed-row__mark img {
+  border-radius: inherit;
+}
+.folder-row__toggle {
+  height: 36px;
+}
+/* 悬停/按压一律用 --fill-*：侧栏底色就是 --surface-raised，旧写法
+   color-mix(--surface-raised 58%, transparent) 等于白盖白，实测两个主题的
+   亮度差都是 0.0000——主导航列表此前完全没有指针反馈。
+   必须写 background-color 长写：`background` 简写会把选中行叠层的
+   background-image 一并重置成 none，于是悬停选中行时蓝色选中底被灰蒙顶掉
+   （实测 rest rgb(241,246,255) → hover rgba(120,120,128,.09)）。 */
+.sidebar .folder-row:hover,
+.sidebar .feed-row:hover {
+  transform: none;
+  background-color: var(--fill-hover);
+}
+.sidebar .folder-row:active:not(:disabled),
+.sidebar .feed-row:active:not(:disabled) {
+  transform: none;
+  background-color: var(--fill-pressed);
+}
+.sidebar .folder-row--active,
+.sidebar .feed-row--active {
+  color: var(--text);
+  background-color: var(--row-selected);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+/* 选中行再叠一层：透明灰压在主题色底上两种主题都成立，不必为深色另调 alpha。
+   特异度和上面两条 :hover/:active 打平，所以一定要写在它们后面。 */
+.sidebar .folder-row--active:hover,
+.sidebar .feed-row--active:hover {
+  background-color: var(--row-selected);
+  background-image: linear-gradient(var(--fill-hover), var(--fill-hover));
+}
+.sidebar .folder-row--active:active:not(:disabled),
+.sidebar .feed-row--active:active:not(:disabled) {
+  background-color: var(--row-selected);
+  background-image: linear-gradient(var(--fill-pressed), var(--fill-pressed));
+}
+
+/* A folder row is one visual unit: the hover/active surface lives on the
+   outer tree-row so the name button and the expand chevron share a single
+   frame instead of reading as two separate boxes. */
+.folder-tree-row {
+  border-radius: var(--radius-sm);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.sidebar .folder-tree-row:hover {
+  background-color: var(--fill-hover);
+}
+.sidebar .folder-tree-row:has(.folder-row:active) {
+  background-color: var(--fill-pressed);
+}
+.sidebar .folder-tree-row:has(.folder-row--active) {
+  background-color: var(--row-selected);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+/* 选中文件夹行的悬停/按压：底色列在上面的通用 :hover 里会被灰蒙顶掉，
+   所以这里把选中色重述一遍（:has 让特异度多一档，天然压得住），
+   悬停量用 background-image 叠上去，一个框里同时保住"选中"和"在这儿"。 */
+.sidebar .folder-tree-row:has(.folder-row--active):hover {
+  background-color: var(--row-selected);
+  background-image: linear-gradient(var(--fill-hover), var(--fill-hover));
+}
+.sidebar .folder-tree-row:has(.folder-row--active):has(.folder-row:active) {
+  background-color: var(--row-selected);
+  background-image: linear-gradient(var(--fill-pressed), var(--fill-pressed));
+}
+.sidebar .folder-tree-row .folder-row,
+.sidebar .folder-tree-row .folder-row:hover,
+/* 按压也要一起压平：父行已经用 :has(.folder-row:active) 上了 17%，内层再涂一次
+   会叠成 ~24%，同一个语义动作在文件夹行比在订阅行深一档。 */
+.sidebar .folder-tree-row .folder-row:active:not(:disabled),
+.sidebar .folder-tree-row .folder-row--active {
+  background: transparent;
+  box-shadow: none;
+}
+.sidebar .folder-tree-row:has(.folder-row--active) .folder-row {
+  color: var(--text);
+}
+.sidebar .folder-tree-row.library-drop-target--inside {
+  background: color-mix(in srgb, var(--accent-soft) 78%, var(--surface-raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+/* Keep every part of a nested feed row on the same vertical center line —
+   the letter mark, title, alert icon and count used to drift slightly. */
+.feed-row--nested {
+  align-items: center;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.feed-row--nested .feed-row__title {
+  line-height: var(--leading-ui);
+}
+.feed-row--nested .feed-row__mark,
+.feed-row--nested .feed-row__alert,
+.feed-row--nested .feed-row__count {
+  align-self: center;
+}
+
+/* Compact three-pane reading layout. */
+.app-shell--reader-open .library-page-header {
+  min-height: 48px;
+  align-items: center;
+  padding: var(--space-4) var(--space-6);
+}
+.app-shell--reader-open .library-page-header .pane-header__titles h1 {
+  font-size: var(--text-lg);
+}
+.app-shell--reader-open .timeline-filterbar {
+  min-height: 42px;
+  padding: 0 var(--space-8) var(--space-4);
+}
+.app-shell--reader-open .timeline-filterbar__scopes {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  /* 三格而不是四格：第四格原来是"标为已读"，它现在搬到同一条右侧的
+     __actions 位。留着 4 会在三枚 chip 右边空出一道看不见的槽。 */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1);
+  padding: var(--space-2);
+  background: var(--segment-track);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+}
+.app-shell--reader-open .timeline-filterbar .filter-chip {
+  width: 100%;
+  height: 30px;
+  min-width: 0;
+  padding: 0 var(--space-3);
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+  border-radius: var(--radius-md);
+}
+.app-shell--reader-open .timeline-mark-read {
+  /* 原来是 100%：那时它躺在 grid 的第四格里，"填满这一格"就是段末一颗与前三格等宽
+     的按钮。现在它在 __actions（宽度由内容决定）里，100% 会变成相对一个由内容
+     撑开的容器计宽——按规范只能退化成 auto，留着只会误导下一个读这段的人。 */
+  width: auto;
+  min-height: 30px;
+  padding: 0 var(--space-3);
+}
+.app-shell--reader-open .timeline-mark-read span {
+  display: inline;
+}
+.app-shell--reader-open .timeline-mark-read svg {
+  width: 14px;
+  height: 14px;
+}
+
+.app-shell--reader-open .reader-toolbar .ai-workbench {
+  width: auto;
+  height: auto;
+  flex: 0 1 auto;
+  margin: 0 var(--space-4) 0 0;
+}
+.app-shell--reader-open .reader-toolbar .ai-workbench__quick {
+  position: static;
+  min-height: 32px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.app-shell--reader-open .reader-toolbar .ai-workbench__quick-label {
+  margin-right: var(--space-1);
+}
+.app-shell--reader-open .reader-toolbar .ai-workbench__quick .button,
+.app-shell--reader-open .reader-toolbar .ai-workbench__quick .ai-workbench__toggle {
+  min-height: 30px;
+}
+
+
+@media (max-width: 1250px) {
+  .app-shell--reader-open .reader-toolbar .ai-workbench__quick-label {
+    display: none;
+  }
+  .app-shell--reader-open .reader-toolbar .ai-workbench__quick .button {
+    width: 30px;
+    padding: 0;
+    font-size: 0;
+  }
+  .app-shell--reader-open .reader-toolbar .ai-workbench__quick .ai-workbench__toggle {
+    width: 30px;
+    padding: 0;
+  }
+  .app-shell--reader-open .reader-toolbar .ai-workbench__quick .ai-workbench__toggle span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+}
+
+@media (max-width: 620px) {
+  .app-shell--reader-open .library-page-header {
+    min-height: 68px;
+    padding: var(--space-4) var(--space-5) var(--space-3);
+  }
+  .app-shell--reader-open .timeline-filterbar {
+    padding-right: var(--space-6);
+    padding-left: var(--space-6);
+    overflow: visible;
+  }
+  .app-shell--reader-open .timeline-filterbar .filter-chip {
+    min-width: 0;
+    font-size: var(--text-2xs);
+  }
+}
+
+/* Final sidebar surface lock: exactly match the reader surface and remove the logo frame. */
+.sidebar {
+  background: var(--surface-raised);
+}
+.sidebar__header {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.brand__mark {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.brand__name,
+.sidebar .folder-row,
+.sidebar .feed-row {
+  color: var(--text);
+}

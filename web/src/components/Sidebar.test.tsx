@@ -6,6 +6,7 @@ import type { ReactNode } from "react"
 import type { Folder, LibraryScope, Subscription } from "../api/types"
 import { useReaderStore } from "../store/reader"
 import { ShellActions } from "./ShellActions"
+import { indexLibrary } from "../lib/folders"
 import { Sidebar } from "./Sidebar"
 
 const folder: Folder = {
@@ -421,8 +422,7 @@ function renderSidebar(overrides: {
       appView={overrides.appView ?? "reader"}
       onAppViewChange={vi.fn()}
       scope={{ kind: "all", title: "All feeds" }}
-      subscriptions={overrides.subscriptions ?? [subscription]}
-      folders={overrides.folders ?? [folder]}
+      index={indexLibrary(overrides.folders ?? [folder], overrides.subscriptions ?? [subscription])}
       tags={[]}
       savedFilters={[]}
       actions={overrides.actions}

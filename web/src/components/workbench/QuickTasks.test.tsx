@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { QuickTask } from "../../api/types"
 import { useReaderStore } from "../../store/reader"
 import * as api from "../../api/client"
+import { groupQuickTasks } from "./quickTaskGroups"
 import { QuickTasks } from "./QuickTasks"
 
 function relativeDate(days: number): string {
@@ -189,6 +190,23 @@ describe("QuickTasks", () => {
       if (urgency) expect(dates).toHaveAttribute("data-urgency", urgency)
       else expect(dates).not.toHaveAttribute("data-urgency")
     }
+  })
+
+  it("uses one calendar day for grouping and orders ties by start and position", () => {
+    const tasks = [
+      quickTask({ id: "no-start", start_date: "", due_date: "2027-01-01" }),
+      quickTask({ id: "later", start_date: "2026-12-30", due_date: "2027/1/1", position: 2 }),
+      quickTask({ id: "first", start_date: "2026-12-30", due_date: "2027-01-01", position: 1 }),
+      quickTask({ id: "done", completed: true }),
+      quickTask({ id: "unscheduled", start_date: "", due_date: "not set" }),
+    ]
+    const group = groupQuickTasks(tasks, new Date(2026, 11, 31))
+    expect(group.groupedOpen.map((g) => g.key)).toEqual(["next7", "unscheduled"])
+    expect(group.groupedOpen[0]?.tasks.map((t) => t.id)).toEqual(["first", "later", "no-start"])
+    expect(group.openCount).toBe(4)
+    expect(group.completed[0]?.id).toBe("done")
+    expect(group.overdueCount).toBe(0)
+    expect(groupQuickTasks(tasks, new Date(2027, 0, 2)).overdueCount).toBe(3)
   })
 
   it("pushes tasks to Dida from the header", async () => {
