@@ -1,0 +1,374 @@
+.preferences-dialog {
+  width: min(920px, calc(100vw - 32px));
+  height: min(730px, calc(100dvh - 32px));
+  max-height: none;
+  overflow: hidden;
+  background: transparent;
+  border-color: color-mix(in srgb, var(--glass-border) 62%, var(--border-strong));
+  border-radius: var(--radius-xl);
+  box-shadow: var(--glass-shadow);
+}
+.preferences-layout {
+  display: grid;
+  grid-template-columns: 204px minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+.preferences-nav {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  padding: var(--space-9) var(--space-6) var(--space-6);
+  background: var(--glass-sidebar);
+  border-right: 0;
+  box-shadow:
+    inset -1px 0 color-mix(in srgb, var(--border) 62%, transparent),
+    inset 1px 0 var(--glass-border);
+  /* 这里不挂 blur：它唯一的采样对象是 .dialog-content，而那块底板已经自己 blur(36px) 采过
+     一次画布——在模糊过的面上再模糊一遍采到的还是同一块颜色，只是多花一次全尺寸回读。
+     分栏的边界本来由上面那对内嵌发丝线画，跟模糊无关。 */
+}
+.preferences-nav__brand {
+  display: flex;
+  height: 48px;
+  align-items: center;
+  gap: var(--space-5);
+  padding: 0 var(--space-4) var(--space-7);
+}
+.preferences-nav__brand > img {
+  display: block;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+.preferences-nav__brand > span {
+  display: block;
+  min-width: 0;
+}
+.preferences-nav__brand strong {
+  display: block;
+  font-size: var(--text-base);
+  font-weight: var(--fw-semibold);
+}
+.preferences-nav__brand small {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--text-tertiary);
+  font-size: var(--text-3xs);
+}
+.preferences-nav nav {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-4);
+}
+.preferences-nav__item {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  width: 100%;
+  height: 38px;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 0 var(--space-5);
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+.preferences-nav__item:hover {
+  color: var(--text);
+  background-color: var(--fill-hover);
+}
+.preferences-nav__item:active:not(:disabled) {
+  background-color: var(--fill-pressed);
+}
+.preferences-nav__item--active {
+  color: var(--accent-strong);
+  background-color: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.preferences-nav__item--active:hover {
+  color: var(--accent-strong);
+  background-color: color-mix(in srgb, var(--accent) 12%, transparent);
+  background-image: linear-gradient(var(--fill-hover), var(--fill-hover));
+}
+.preferences-nav__item--active:active:not(:disabled) {
+  color: var(--accent-strong);
+  background-color: color-mix(in srgb, var(--accent) 12%, transparent);
+  background-image: linear-gradient(var(--fill-pressed), var(--fill-pressed));
+}
+.preferences-nav__item--active svg {
+  color: var(--accent-strong);
+}
+.preferences-nav__item svg {
+  width: 17px;
+  height: 17px;
+}
+.preferences-nav__item span {
+  overflow: hidden;
+  font-size: var(--text-sm);
+  font-weight: var(--fw-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preferences-nav > small {
+  padding: var(--space-5) var(--space-5) 0;
+  margin-top: auto;
+  color: var(--text-tertiary);
+  font-size: var(--text-3xs);
+}
+.preferences-main {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: color-mix(in srgb, var(--glass-panel) 84%, transparent);
+  /* 同 .preferences-nav：这块底板的采样对象也只有 .dialog-content 那一层已经模糊过的面，
+     第二次模糊采不到新东西。真正滚动的是它内部的 .preferences-scroll，而
+     .preferences-header 是 flex: 0 0 82px 的同级、不是 sticky，没有任何行会从底板下面穿过——
+     留模糊的唯一理由是"有东西穿过"，这里没有。 */
+}
+.preferences-header {
+  min-height: 82px;
+  flex: 0 0 82px;
+  padding: var(--space-7) var(--space-9) var(--space-6) var(--space-12);
+  border-bottom: 0;
+}
+.preferences-header h2 {
+  font-size: var(--text-2xl);
+  line-height: var(--leading-display);
+  font-weight: var(--fw-semibold);
+}
+/* 21px 这一档两栏都要吃 title 字距（见 --tracking-title 那段）；标题会翻成中文，
+   负字距只在拉丁下成立。 */
+.preferences-header h2:lang(en) {
+  letter-spacing: var(--tracking-title);
+}
+.preferences-header p {
+  margin: var(--space-2) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--leading-ui);
+}
+.preferences-scroll {
+  min-height: 0;
+  flex: 1;
+  padding: var(--space-1) var(--space-12) var(--space-11);
+  overflow-y: auto;
+  border-top: 0;
+}
+.preference-section {
+  padding: var(--space-9) 0;
+  border-bottom-color: color-mix(in srgb, var(--border) 68%, transparent);
+}
+.preference-section--flush {
+  padding-top: 0;
+}
+.preference-section h2 {
+  font-size: var(--text-base);
+  line-height: var(--leading-ui);
+  font-weight: var(--fw-semibold);
+}
+.preference-section p {
+  max-width: 62ch;
+  line-height: var(--leading-ui);
+}
+.preference-heading--intro {
+  min-height: 74px;
+}
+.preference-heading--intro h2 {
+  margin-bottom: var(--space-1);
+}
+.preference-language {
+  min-width: 158px;
+  height: 38px;
+  padding-right: var(--space-12);
+}
+/* 偏好设置字号整体上调一档（用户：设置里的字太小）。只作用在这个对话框里，
+   阅读器与工作台的标尺不动；每级都仍落在 type ramp 上，不引入新字号。 */
+.preferences-dialog .preference-section h2,
+.preferences-dialog .preferences-nav__item,
+.preferences-dialog .preferences-nav__brand strong {
+  font-size: var(--text-md);
+}
+.preferences-dialog .preference-section p,
+.preferences-dialog .checkbox-row,
+.preferences-dialog .shortcut-row,
+.preferences-dialog .field-label {
+  font-size: var(--text-base);
+}
+.preferences-dialog .field-hint,
+.preferences-dialog .dialog-meta,
+.preferences-dialog .range-output,
+.preferences-dialog .preferences-nav__brand small {
+  font-size: var(--text-sm);
+}
+.segmented-control {
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background: var(--segment-track);
+  border-radius: var(--radius-xl);
+}
+.segmented-control__item {
+  height: 34px;
+  border-radius: var(--radius-md);
+}
+.sync-provider-section {
+  padding: var(--space-4) 0 var(--space-10);
+}
+.sync-provider-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5);
+}
+.sync-provider-card {
+  --provider-accent: var(--accent);
+  display: grid;
+  min-width: 0;
+  min-height: 132px;
+  grid-template-columns: 38px minmax(0, 1fr) 18px;
+  align-items: start;
+  gap: var(--space-6);
+  padding: var(--space-8);
+  color: var(--text);
+  text-align: left;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--provider-accent) 15%, var(--surface-raised)),
+    color-mix(in srgb, var(--provider-accent) 4%, var(--surface-raised))
+  );
+  border: 1px solid color-mix(in srgb, var(--provider-accent) 18%, var(--border));
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgb(29 42 68 / 0.06);
+  transition:
+    border-color var(--dur-base) var(--ease),
+    box-shadow var(--dur-base) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+.sync-provider-card--icloud {
+  --provider-accent: #7869e6;
+}
+.sync-provider-card:hover {
+  border-color: color-mix(in srgb, var(--provider-accent) 34%, var(--border));
+  box-shadow: 0 12px 30px rgb(29 42 68 / 0.1);
+}
+.sync-provider-card > svg {
+  width: 16px;
+  height: 16px;
+  align-self: center;
+  color: var(--text-tertiary);
+}
+.sync-provider-card__icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  color: color-mix(in srgb, var(--provider-accent) 82%, var(--text));
+  background: color-mix(in srgb, var(--provider-accent) 12%, var(--surface-raised));
+  border: 1px solid color-mix(in srgb, var(--provider-accent) 16%, transparent);
+  border-radius: var(--radius-md);
+}
+.sync-provider-card__icon svg {
+  width: 20px;
+  height: 20px;
+}
+.sync-provider-card__copy {
+  display: block;
+  min-width: 0;
+}
+.sync-provider-card__copy strong,
+.sync-provider-card__copy small,
+.sync-provider-card__copy > span {
+  display: block;
+}
+.sync-provider-card__copy strong {
+  font-size: var(--text-base);
+  font-weight: var(--fw-semibold);
+}
+.sync-provider-card__copy small {
+  min-height: 42px;
+  margin-top: var(--space-3);
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-ui);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.sync-provider-card__copy > span {
+  margin-top: var(--space-4);
+  color: color-mix(in srgb, var(--provider-accent) 76%, var(--text));
+  font-size: var(--text-3xs);
+  font-weight: var(--fw-semibold);
+}
+.preferences-nav__item:focus-visible,
+.segmented-control__item:focus-visible {
+  outline: 0;
+  box-shadow: var(--focus-ring);
+}
+.sync-account-list,
+.device-list {
+  margin-top: 0;
+}
+.sync-account-row {
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  min-height: 62px;
+}
+.sync-account-row--conflict {
+  box-shadow: inset 3px 0 0 var(--warning);
+}
+.sync-account-actions {
+  min-width: max-content;
+}
+.sync-account-actions .icon-button {
+  width: 30px;
+  height: 30px;
+  flex-basis: 30px;
+}
+.sync-account-copy strong {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.sync-account-copy strong svg {
+  margin-right: 0;
+}
+.preferences-error {
+  flex: 0 0 auto;
+  margin: var(--space-4) var(--space-9);
+}
+.preferences-main .dialog-meta {
+  flex: 0 0 auto;
+  padding: var(--space-5) var(--space-12);
+  border-top: 1px solid color-mix(in srgb, var(--border) 62%, transparent);
+}
+.pairing-code-display {
+  margin: 0 0 var(--space-5);
+}
+
+.organization-dialog {
+  width: min(820px, calc(100vw - 32px));
+}
+.organization-dialog--folders {
+  width: min(620px, calc(100vw - 32px));
+}
+.organization-section {
+  padding: var(--space-10) var(--space-11);
+}
+.organization-form {
+  padding: 0;
+}
+.organization-row {
+  min-height: 44px;
+}
+.mobile-library-dialog {
+  border-radius: var(--radius-md);
+}

@@ -1,0 +1,676 @@
+/* ── 工作台排版 ────────────────────────────────────────────────────────
+   中文标题不做 uppercase / 大字距；字号、字重、圆角一律落在标尺上。
+   段内只写“文字层级”，几何与材质放在后面的 “Apple 设计感刷新”，配色放在
+   “工作台去灰阶”。历史上这里被追加过三轮、同一个选择器写三遍，只有最后
+   一遍生效——再要改样式请按“谁在后面”定位，别继续往后追加第四遍。 */
+
+/* 表头：中文保持原样（几何尺寸由后面的段负责） */
+.wb-table thead th {
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.wb-table tbody td {
+  vertical-align: middle;
+}
+/* 论文标题是表里唯一需要成层级的文字：比正文大一号，收紧行高 */
+.wb-cell-title {
+  font-size: var(--text-md);
+  font-weight: var(--fw-semibold);
+  line-height: var(--leading-ui);
+  letter-spacing: var(--tracking-micro);
+}
+.wb-code {
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 空值占位"—"要走 tertiary 而不是 faint：表体现在坐在 --card-glass 上，
+   合成后的面比原来的实心白暗了一档，实测 faint 在深档只有 3.07:1。faint 这档
+   在数学上够不到正文标准——#6f727a 放在纯黑上也只有 4.36:1，所以它只留给
+   滚动条、圆点这类装饰；凡是能被读到的字形都归 tertiary。
+   这里同样不叠 opacity：旧写法 tertiary + 0.45 叠加后实测约 1.7:1，等于完全看不见。 */
+.wb-ph {
+  color: var(--text-tertiary);
+  font-weight: var(--fw-regular);
+}
+.wb-editable {
+  border-radius: var(--radius-sm);
+  padding: var(--space-1) var(--space-3);
+  margin-left: calc(var(--space-3) * -1);
+}
+.wb-editable:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.wb-inline-input {
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-5);
+}
+
+/* 作者小药丸：更淡、更紧凑。
+   内 padding 写成令牌：✕ 要用等量负 margin 抵掉它，才能把热区和自己的
+   反馈底纹一起铺满整颗药丸；粗指针换档时两处同步，不会出现"药丸变高了、✕ 没变"。 */
+.wb-chip {
+  --wb-chip-pad-y: var(--space-1);
+  --wb-chip-pad-end: var(--space-2);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  color: var(--text-secondary);
+  border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
+  border-radius: var(--radius-full);
+  padding: var(--wb-chip-pad-y) var(--wb-chip-pad-end) var(--wb-chip-pad-y) var(--space-5);
+  font-size: var(--text-sm);
+  font-weight: var(--fw-medium);
+}
+.wb-chip-del {
+  border-radius: var(--radius-full);
+  padding: 0 var(--space-3);
+  /* 原来是行里最小的一颗可点控件（实测 12×21），而它做的是删除。
+     stretch + 负 margin 让它吃掉药丸的内 padding（19×21），::after 再往外扩
+     var(--space-2)——药丸之间留 6px 间距，扩 4px 不会吃到邻居的热区。 */
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  margin: calc(var(--wb-chip-pad-y) * -1) calc(var(--wb-chip-pad-end) * -1) calc(var(--wb-chip-pad-y) * -1) 0;
+  /* 三级墨压在酒红档的 accent 9% 药丸底上实测 4.46:1，差一点点不过 AA；
+     这是一颗可点的删除控件而不是装饰符号，升到二级墨。 */
+  color: var(--text-secondary);
+}
+.wb-chip-del::after {
+  content: "";
+  position: absolute;
+  inset: calc(var(--space-2) * -1);
+}
+.wb-chip-del:hover {
+  /* 危险色而不是黑色底：删除是唯一需要预热的动作，用色相而非灰块提示。
+     收进全局 --wb-hue-red 色相池，和日历逾期条、表内逾期药丸同一个红。
+     浓度与 .wb-icon-btn--danger 共用一对（10%/18%），墨走 -strong 档。 */
+  color: var(--wb-hue-red-ink-strong);
+  background-color: color-mix(in srgb, var(--wb-hue-red) 10%, transparent);
+}
+.wb-chip-add {
+  border-radius: var(--radius-full);
+  border-style: solid;
+  border-color: var(--border);
+  color: var(--text-tertiary);
+}
+/* 这颗 ＋ 只在行悬停时才出现，出现之后指针就在它上面——却没有自己的悬停态，
+   要点下去才第一次看到它是个按钮（实测 hover 底色仍是透明）。补上图标控件同族
+   的第一档反馈。 */
+.wb-chip-add:hover:not(:disabled) {
+  background-color: var(--fill-hover);
+  color: var(--text-secondary);
+}
+
+/* 自定义下拉菜单 */
+.wb-menu {
+  position: relative;
+  display: inline-flex;
+}
+.wb-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--wb-field-h);
+  max-width: 100%;
+  padding: var(--space-2) var(--space-5) var(--space-2) var(--space-6);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-base);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wb-menu-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* ▾ 是可读到的控件指示符（玻璃表体上 faint 实测 2.73:1），归 tertiary。 */
+.wb-menu-chevron {
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+  transition: transform var(--dur-fast) var(--ease);
+}
+.wb-menu-chevron--open {
+  transform: rotate(180deg);
+}
+/* ▾ 在"自己的字色已经被这块面校过"的控件里不再单独降档，一律跟着 currentColor：
+   · 药丸面是 accent 10-20% 的淡面，比表体玻璃更亮，tertiary 压在上面深档实测 4.27:1；
+   · 筛选/排序按钮坐在卡片里，白加白（--surface 的 9% 白叠在 --card-glass 的 7.5% 白）
+     把面抬到 [58,59,51]，tertiary 只剩 3.69:1——而同一颗按钮的标签字在这块面上是 4.65:1。
+   这两处的标签墨色本来就是按自己的面调过的，箭头跟着它既稳过 AA，也让控件读成一个
+   整体而不是"字＋一个更淡的洞"。普通下拉（标签是 --text）仍留 tertiary 那一档安静。
+   特异度 (0,2,0) 稳压上面的 (0,1,0)。 */
+.wb-status-pill .wb-menu-chevron,
+.wb-priority-pill .wb-menu-chevron,
+.wb-filter-menu .wb-menu-chevron {
+  color: currentColor;
+}
+/* 结构骨架：材质/圆角/配色由下面的弹层与去灰阶两段负责 */
+.wb-menu-pop {
+  position: absolute;
+  top: calc(100% + var(--space-3));
+  left: 0;
+  z-index: var(--z-popover);
+  max-height: 288px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+}
+.wb-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  padding: var(--space-4) var(--space-5);
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-base);
+  text-align: left;
+  cursor: pointer;
+}
+.wb-menu-item--active {
+  /* 现值这一条不靠蓝字表达：勾选符号、色相圆点、accent-soft 底三重信号已经够了，
+     而 accent-strong 墨压在自己的 17% 灰蒙上实测 4.32:1（13px/600，不过 AA）。
+     墨色回到 --text，"当前是哪条"由底色＋对勾承担，扫读时反而更稳。 */
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+}
+.wb-menu-item-label {
+  flex: 1;
+  white-space: nowrap;
+}
+.wb-menu-check {
+  color: var(--accent-strong);
+  font-weight: var(--fw-bold);
+}
+/* 工具栏带是一条矩形族：筛选泡、搜索框、主按钮全部 38px 高 / --radius-lg 圆角，
+   与表内的"药丸族"（状态胶囊＋图标圆）按语义分区，不是随手写的 10px/500。 */
+.wb-filter-menu .wb-menu-btn {
+  min-height: var(--wb-band-h);
+  border-radius: var(--radius-lg);
+  font-weight: var(--fw-medium);
+  color: var(--text-secondary);
+}
+/* "小号"只降字级，不另开一档高度：这里原来写 min-height:30，
+   既不在带（38）也不在控件档（32），粗指针下也不跟着 --wb-field-h 长。
+   高度交回 .wb-menu-btn 的 var(--wb-field-h)（32 / 触屏 40）。 */
+.wb-menu--sm .wb-menu-btn {
+  font-size: var(--text-sm);
+}
+
+/* 圆点 */
+.wb-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--text-faint);
+}
+.wb-dot--blue { background: var(--wb-hue-blue); }
+.wb-dot--green { background: var(--wb-hue-green); }
+.wb-dot--teal { background: var(--wb-hue-teal); }
+.wb-dot--amber { background: var(--wb-hue-amber); }
+.wb-dot--orange { background: var(--wb-hue-orange); }
+.wb-dot--violet { background: var(--wb-hue-violet); }
+.wb-dot--red { background: var(--wb-hue-red); }
+.wb-dot--gray { background: var(--accent); }
+
+/* 状态/优先级药丸：颜色完全由外层 .wb-badge--* 的色相令牌继承。
+   外层不再自己涂底——它和里面的按钮是同一个矩形，两块淡底叠起来浓度会翻倍。 */
+.wb-status-pill,
+.wb-priority-pill {
+  background: none;
+  color: inherit;
+}
+.wb-status-pill .wb-menu-btn,
+.wb-priority-pill .wb-menu-btn {
+  border-color: transparent;
+  font-weight: var(--fw-semibold);
+  background: color-mix(in srgb, var(--wb-badge-hue, var(--text-tertiary)) var(--wb-badge-tint, 12%), transparent);
+  color: var(--wb-badge-ink, var(--text-secondary));
+}
+/* 展开详情里的状态药丸：字级和横向 padding 比表内更紧，但它同样会改记录，
+   所以高度和表内那颗共用 --wb-field-h，不再另写 28。 */
+.wb-status-pill--sm .wb-menu-btn {
+  font-size: var(--text-sm);
+  padding: var(--space-2) var(--space-5);
+}
+/* 优先级药丸收成胶囊，和状态药丸在形状上分层：状态是方形标签，优先级是圆点级 */
+.wb-priority-pill .wb-menu-btn {
+  border-radius: var(--radius-full);
+}
+/* 「一般」优先级原来是灰药丸，现在收进蓝色梯度里，避免出现中性灰填充 */
+.wb-priority-pill.wb-badge--gray {
+  --wb-badge-hue: var(--wb-hue-blue);
+  --wb-badge-ink: var(--wb-hue-blue-ink);
+  --wb-badge-tint: 10%;
+}
+
+/* 行内操作列右对齐更克制 */
+.wb-col-actions .wb-btn {
+  border-radius: var(--radius-full);
+}
+.wb-detail-grid {
+  gap: var(--space-10);
+}
+.wb-table .wb-row-detail > td {
+  background: color-mix(in srgb, var(--surface-muted) 35%, var(--surface));
+}
+
+/* ── Apple 设计感刷新 ────────────────────────────────────────────────
+   语言：SF 式大标题 + 紧凑字距；材质：毛玻璃分段器 / 悬浮工具栏 /
+   弹出菜单；动效：按压即时反馈 + 临界阻尼弹簧（无回弹），手势动量处
+   才允许轻微 overshoot；分组表走 iOS 内嵌分组列表（大圆角 + 鬓发线）。
+   无障碍：跟随 prefers-reduced-motion / transparency / contrast。 */
+
+/* 大标题与 eyebrow 的字号/字距见上面的排版段，这里只留渲染微调 */
+.wb-main {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-optical-sizing: auto;
+}
+
+/* 分段控制器：低对比轨道 + 轻拇指，避免与内容区形成割裂的"框中框"。
+   高度由 --wb-nav-h 决定，工具栏按同一个值停靠，两栏之间不会露出行内容。 */
+.wb-nav {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  height: var(--wb-nav-h);
+  /* 出血 8px，再用内边距把 8px 还回去：border-box 从 272→1225 变成 264→1233，和工具栏带、
+     表体玻璃同一条竖边；content-box 仍是 276→1221，五个分段项一格没动（实测逐项对齐）。
+     三条带原来各宽各的——导航 272、工具栏 264、表体 272——那 8px 的错台就是"割裂"本身。 */
+  padding: 0 calc(var(--space-2) + var(--space-4));
+  margin-top: var(--space-11);
+  margin-inline: calc(var(--space-4) * -1);
+  margin-bottom: 20px;
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: var(--wb-chrome-glass);
+  -webkit-backdrop-filter: var(--wb-chrome-blur);
+  backdrop-filter: var(--wb-chrome-blur);
+  box-shadow: var(--wb-chrome-ring);
+  scrollbar-width: none;
+}
+.wb-nav::-webkit-scrollbar {
+  display: none;
+}
+.wb-nav-item {
+  flex: 1 1 auto;
+  justify-content: center;
+  min-height: 34px;
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-lg);
+  font-size: var(--text-base);
+  font-weight: var(--fw-medium);
+  color: var(--text-secondary);
+  transition:
+    background-color var(--dur-base) var(--ease),
+    box-shadow var(--dur-base) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+.wb-nav-item:hover {
+  background-color: var(--fill-hover);
+  color: var(--text);
+}
+/* 按压不动几何：分段器里缩放一个拇指，视觉上等于整条导航在抖。
+   :not(:disabled) 不能省——全局 `button:active:not(:disabled)` 的特异度比
+   .wb-nav-item:active 高，少了它就继续继承 0.985 的按压缩放。 */
+.wb-nav-item:active:not(:disabled) {
+  transform: none;
+  background-color: var(--fill-pressed);
+}
+.wb-nav-item--active {
+  font-weight: var(--fw-semibold);
+}
+/* 悬停在当前页签上不能把选中底冲掉（通用 :hover 与它同特异度、又写在前面）：
+   重述一次 --nav-selected，灰蒙量叠在 background-image 上。 */
+.wb-nav-item--active:hover {
+  background-color: var(--nav-selected);
+  background-image: linear-gradient(var(--fill-hover), var(--fill-hover));
+}
+.wb-nav-item--active:active:not(:disabled) {
+  background-color: var(--nav-selected);
+  background-image: linear-gradient(var(--fill-pressed), var(--fill-pressed));
+}
+
+/* 悬浮工具栏：与导航条同一套材质，停靠时重叠一圈，接缝隐入同一层玻璃 */
+.wb-toolbar {
+  position: sticky;
+  /* 12px 的overlap：两条同为 --wb-chrome-glass 的材质互相盖住对方的圆角缺口，
+     滚动时不会在两栏之间露出正在滑过的行。 */
+  top: calc(var(--wb-nav-h) - var(--space-6));
+  /* Above the sticky nav so a filter popover that flips up is not painted over
+     by it. The two bars never overlap vertically, so nothing else changes. */
+  z-index: calc(var(--z-sticky) + 1);
+  padding: var(--space-4);
+  margin: 0 calc(var(--space-4) * -1) var(--space-8);
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: var(--wb-chrome-glass);
+  -webkit-backdrop-filter: var(--wb-chrome-blur);
+  backdrop-filter: var(--wb-chrome-blur);
+  box-shadow: var(--wb-chrome-ring);
+}
+/* 带上只允许一种高度。修复前实测同一条工具栏里搜索框 39、次级按钮 37.6、
+   主按钮 38、视图分段器 40：四块 10px 圆角并排，居中对齐救不回边线，
+   看着就是"没对齐"。次级按钮那一条现在写在 .wb-btn 基条上（工具栏内外同一高度）。 */
+.wb-toolbar .wb-view-switch {
+  display: flex;
+  align-items: center;
+  min-height: var(--wb-band-h);
+}
+/* 轨道 38 − 上下内衬 2×2 − 描边 2×1 = 拇指 32 */
+.wb-toolbar .wb-view-btn {
+  display: inline-flex;
+  align-items: center;
+  padding-block: 0;
+  min-height: calc(var(--wb-band-h) - var(--space-1) * 2 - 2px);
+}
+.wb-search {
+  min-height: var(--wb-band-h);
+  /* 行高等于内容盒：单行输入的文字位置由行盒决定，不靠 UA 的垂直居中，
+     换引擎也不会顶到上沿。padding-block 归零后 38 − 描边 2 = 这一条行高。 */
+  line-height: calc(var(--wb-band-h) - 2px);
+  padding-block: 0;
+  padding-left: 34px;
+  border-color: transparent;
+  border-radius: var(--radius-lg);
+  font-size: var(--text-md);
+  background-color: var(--surface-muted);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none'%3E%3Ccircle cx='7' cy='7' r='5' stroke='%238d9096' stroke-width='1.6'/%3E%3Cpath d='M11 11l3 3' stroke='%238d9096' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: 11px center;
+  box-shadow: var(--wb-chrome-ring);
+  transition:
+    box-shadow var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
+}
+/* 聚焦不换面（浅档 #fff→#fff 是空操作，深档 --surface-raised 比页面还暗，白面会
+   突然变成洞），凹陷留着，外面再套一圈焦点环。 */
+.wb-search:focus {
+  outline: none;
+  background-color: var(--field-glass);
+  box-shadow:
+    var(--field-glass-inset),
+    var(--focus-ring);
+}
+
+.wb-search::placeholder {
+  color: var(--text-tertiary);
+}
+
+/* 按钮：按压即时反馈 + 苹果式焦点环。表格内的按压见下面的“只换颜色”覆盖 */
+.wb-btn {
+  border-radius: var(--radius-lg);
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+.wb-btn:active:not(:disabled) {
+  transform: scale(var(--press-scale));
+}
+.wb-btn:focus-visible,
+.wb-menu-btn:focus-visible,
+.wb-icon-btn:focus-visible,
+.wb-expand:focus-visible,
+.wb-nav-item:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.wb-btn--primary {
+  min-height: var(--wb-band-h);
+  padding: 0 var(--space-8);
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+  /* 顶沿高光从字色派生而不是写死白：浅档字色近白，观感和原来一致；
+     深档字色是深墨，淡面上才会出现正确的暗压边。 */
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--accent-solid-ink) 18%, transparent),
+    0 1px 2px rgb(20 22 26 / 0.16);
+}
+.wb-btn--primary:hover {
+  background: var(--accent-solid-hover);
+  border-color: var(--accent-solid-hover);
+}
+.wb-btn--primary:active:not(:disabled) {
+  /* 实心面按回本体色（悬停是提亮档），否则上面 .wb-btn:active 的灰蒙会盖住蓝面。 */
+  background-color: var(--accent-solid);
+  border-color: var(--accent-solid);
+  transform: scale(var(--press-scale));
+  filter: brightness(0.96);
+}
+/* 行内“流转到在投”：文本按钮，按压只换底色，不给行加几何 */
+.wb-flow-btn {
+  border-color: transparent;
+  border-radius: var(--radius-full);
+  color: var(--accent-strong);
+}
+.wb-flow-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-color: transparent;
+}
+/* 悬停已经是主色淡底，按压就不能退回灰块（实测灰 17% 压在蓝 10% 上读作换色）。
+   行内控件不给行加几何，顺带关掉全局按钮缩放。 */
+.wb-flow-btn:active:not(:disabled) {
+  transform: none;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+/* 删除按钮：静置不带框，避免每行都出现一个小方框 */
+.wb-icon-btn {
+  border-color: transparent;
+  /* 形状语言只有两条：带文字的动作用胶囊，纯图标的动作用圆。
+     此前表内删除是 8px 方、日历翻页是圆，同一个 .wb-icon-btn 在两个视图里
+     是两种东西；且方按钮挨着胶囊流转按钮，一行里出现三种圆角。 */
+  border-radius: var(--radius-full);
+  color: var(--text-tertiary);
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+/* 纯图标控件是一族：静置无底、悬停 --fill-hover、按压 --fill-pressed，
+   和侧栏行 / 阅读列表行 / 分段器同一份配方。以前把删除的红直接烧进通用类，
+   日历翻页只能再覆盖一套主色 8%/15%/24%——同一个类在不同视图里两种反应。
+   危险语义改由 .wb-icon-btn--danger 变体承担。 */
+.wb-icon-btn:hover:not(:disabled) {
+  border-color: transparent;
+  background-color: var(--fill-hover);
+  /* 灰蒙会把自己的底色压暗（浅色）/提亮（深色），三级墨留在原地就掉到 AA 以下：
+     实测 --text-tertiary 在 --fill-pressed 上浅色 4.17、深色 3.73。指针落到控件上时
+     墨色升一级，既是"它应答了我"的提示，也把对比拉回 6.5 以上。 */
+  color: var(--text-secondary);
+}
+.wb-icon-btn:active:not(:disabled) {
+  /* 图标控件住在密集行里，按压缩放会带着整行抖，反馈只走颜色。 */
+  transform: none;
+  background-color: var(--fill-pressed);
+  color: var(--text-secondary);
+}
+/* 删除是唯一需要"预热"的图标动作：整族留在红色相里，
+   按压加深一档而不是退回中性灰（实测旧行为 hover 红 10% → active 主色 14%，
+   危险色在按下那一刻被换掉了）。10%/18% 这一对浓度是删除族通用的，
+   .wb-chip-del 也走同一份，靠 --wb-hue-red-ink-strong 守住药丸底上的对比。 */
+.wb-icon-btn--danger:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--wb-hue-red) 10%, transparent);
+  color: var(--wb-hue-red-ink-strong);
+}
+.wb-icon-btn--danger:active:not(:disabled) {
+  background-color: color-mix(in srgb, var(--wb-hue-red) 18%, transparent);
+  color: var(--wb-hue-red-ink-strong);
+}
+
+/* 平铺表格：只留行与行之间的鬓发线，不做卡片圆角，也不做表头色带。
+   表头纵向 padding 与行同为 12px，两条鬓发线才落在同一套节奏上。 */
+.wb-table thead th {
+  font-size: var(--text-sm);
+  font-weight: var(--fw-semibold);
+  padding: var(--space-6) var(--space-5);
+}
+.wb-table tbody td {
+  border-bottom: 0.5px solid var(--border);
+}
+.wb-row {
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.wb-row:hover {
+  /* 与侧栏行、时间轴行同一档悬停量：以前表格用 color-mix(--surface-muted 45%)，
+     比别处的行淡一半，同一个"指到了"在两屏上深浅不一。 */
+  background-color: var(--fill-hover);
+}
+/* No :active row tint: pressing a pill inside a row also activates the
+   <tr>, so the whole row darkened and read as the layout jumping. */
+
+/* 弹出菜单：毛玻璃材质 + 从触发点生长（材质“凝结”而不是单纯淡入） */
+.wb-menu-pop {
+  border-color: color-mix(in srgb, var(--border-strong) 60%, transparent);
+  border-radius: var(--radius-xl);
+  background: var(--glass-panel);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  box-shadow:
+    0 16px 44px rgb(20 22 26 / 0.18),
+    0 2px 8px rgb(20 22 26 / 0.08),
+    inset 0 1px 0 rgb(255 255 255 / 0.5);
+  transform-origin: top left;
+  animation:
+    wb-pop-in var(--dur-base) var(--ease),
+    wb-pop-materialize var(--dur-base) var(--ease);
+  padding: var(--space-3);
+}
+:root[data-theme="dark"] .wb-menu-pop {
+  box-shadow:
+    0 18px 50px rgb(0 0 0 / 0.55),
+    inset 0 1px 0 rgb(255 255 255 / 0.1);
+}
+@keyframes wb-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+@keyframes wb-pop-materialize {
+  from {
+    -webkit-backdrop-filter: blur(8px) saturate(120%);
+    backdrop-filter: blur(8px) saturate(120%);
+  }
+  to {
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    backdrop-filter: blur(24px) saturate(180%);
+  }
+}
+.wb-menu-item {
+  border-radius: var(--radius-md);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.wb-menu-btn {
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+.wb-menu-btn:active:not(:disabled) {
+  /* 悬停已经是 7% 主色淡底，按压要接着加深而不是退回白底（实测旧行为
+     hover rgb(242,246,254) → active rgb(255,255,255)，颜色在按下瞬间反向消失）。
+     表格内的缩放已单独禁掉，那里只留这一档色相变化。 */
+  background-color: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  transform: scale(var(--press-scale));
+}
+/* Inside a table cell a scaling trigger nudges the whole row, so press
+   feedback there stays chromatic. :not(:disabled) 必须一起写上——
+   上面的 .wb-menu-btn:active:not(:disabled) 是 (0,3,1)，少了它这条只有
+   (0,3,0)，会反而输给前者又把缩放放回表格里。 */
+.wb-table .wb-menu-btn:active:not(:disabled),
+.wb-table .wb-btn:active:not(:disabled) {
+  transform: none;
+}
+/* 表格里取消了缩放，就得把按压量换成色相：悬停 7% → 按压 14%，
+   与 --fill-* 两档的加深比例一致。 */
+.wb-table .wb-menu-btn:active:not(:disabled) {
+  background-color: color-mix(in srgb, var(--accent) 14%, var(--surface));
+}
+.wb-status-pill .wb-menu-btn,
+.wb-priority-pill .wb-menu-btn {
+  box-shadow: var(--ring-hairline);
+}
+
+/* 总览卡片：静置只有 1px 鬓发线，悬浮才抬升 */
+.wb-stat-card,
+.wb-panel,
+.wb-card,
+.wb-reference-column,
+.wb-detail-grid {
+  border-radius: var(--radius-xl);
+}
+.wb-progress-fill {
+  transition: width var(--dur-slow) var(--ease);
+}
+
+/* 无障碍：动效 / 透明 / 对比。浮动 chrome 的材质由 .wb-shell 上的三个变量
+   决定，所以降级只需要改那三个值，不必逐条覆盖 background。 */
+@media (prefers-reduced-motion: reduce) {
+  .wb-menu-pop {
+    animation: none;
+  }
+  .wb-row--flash {
+    animation: none;
+  }
+  .wb-btn:active:not(:disabled),
+  .wb-menu-btn:active:not(:disabled),
+  .wb-menu-item:active:not(:disabled),
+  .wb-stat-card:hover {
+    transform: none;
+  }
+  .wb-stat-card:hover {
+    box-shadow: none;
+  }
+  .wb-progress-fill {
+    transition: none;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .wb-shell {
+    --wb-chrome-glass: var(--surface-raised);
+    --wb-chrome-blur: none;
+  }
+  .wb-menu-pop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--surface-raised);
+  }
+}
+@media (prefers-contrast: more) {
+  .wb-shell {
+    --wb-chrome-glass: var(--surface-raised);
+    --wb-chrome-ring: inset 0 0 0 1px var(--border-strong);
+  }
+  .wb-menu-pop,
+  .wb-stat-card,
+  .wb-panel,
+  .wb-detail-grid {
+    border-color: var(--border-strong);
+  }
+  /* 装饰档并到可读档：占位符、拖拽把手、▾ 箭头在高对比偏好下都要看得清。
+     两个选择器分别压过浅色 :root 与深色 :root[data-theme]（后者是 (0,2,0)）。 */
+  :root,
+  :root[data-theme="dark"] {
+    --text-faint: var(--text-tertiary);
+  }
+}

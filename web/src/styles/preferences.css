@@ -1,0 +1,595 @@
+.preference-switch {
+  position: relative;
+  display: block;
+  width: 36px;
+  height: 20px;
+  flex: 0 0 36px;
+  cursor: pointer;
+}
+.preference-switch input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.preference-switch > i {
+  position: absolute;
+  inset: 0;
+  background: var(--border-strong);
+  border-radius: var(--radius-lg);
+  transition: background var(--dur-base) var(--ease);
+}
+.preference-switch > i::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  content: "";
+  background: var(--surface-raised);
+  border-radius: var(--radius-full);
+  box-shadow: 0 1px 3px rgb(18 25 42 / 0.18);
+  transition: transform var(--dur-base) var(--ease);
+}
+.preference-switch input:checked + i {
+  background: var(--accent-fill);
+}
+.preference-switch input:checked + i::after {
+  transform: translateX(16px);
+}
+.preference-switch input:focus-visible + i {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+.preference-switch input:disabled + i {
+  opacity: 0.45;
+}
+.preference-section--auto-tags {
+  display: grid;
+  gap: var(--space-7);
+}
+.auto-tag-settings {
+  display: grid;
+  gap: var(--space-5);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--border);
+}
+.auto-tag-search {
+  display: grid;
+  gap: var(--space-3);
+}
+.auto-tag-search > span,
+.auto-tag-scope-grid legend {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+}
+.auto-tag-search .text-input {
+  width: 100%;
+  height: 34px;
+}
+.auto-tag-selection-summary {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-2xs);
+}
+.auto-tag-scope-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-8);
+}
+.auto-tag-scope-grid fieldset {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.auto-tag-scope-grid legend {
+  float: left;
+  padding: 0;
+}
+.auto-tag-scope-actions {
+  display: flex;
+  min-height: 24px;
+  justify-content: flex-end;
+  gap: var(--space-4);
+}
+.auto-tag-scope-actions button {
+  padding: 0;
+  color: var(--accent-strong);
+  font-size: var(--text-2xs);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.auto-tag-scope-list {
+  display: grid;
+  max-height: 190px;
+  padding: var(--space-2) 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  /* 槽宽与显形都归文件前部那一族（见"滚动条：内嵌外观"）：这里原来自己写
+     scrollbar-width: thin + scrollbar-color，而那对标准属性会把 ::-webkit-scrollbar 整族
+     作废——Safari 26.0–26.1 认 width 却还没有 color，于是设置弹窗里也是同一条藏不住的灰杠。 */
+}
+.auto-tag-scope-list > label {
+  display: grid;
+  min-height: 34px;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  overflow: hidden;
+  font-size: var(--text-xs);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.auto-tag-scope-list > label:hover {
+  background-color: var(--fill-hover);
+}
+.auto-tag-scope-list > label:active {
+  background-color: var(--fill-pressed);
+}
+.auto-tag-scope-list input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent-fill);
+}
+.auto-tag-scope-list span,
+.auto-tag-scope-list strong,
+.auto-tag-scope-list small {
+  display: block;
+  min-width: 0;
+}
+.auto-tag-scope-list strong,
+.auto-tag-scope-list small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.auto-tag-scope-list strong {
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+}
+.auto-tag-scope-list small {
+  margin-top: var(--space-1);
+  color: var(--text-tertiary);
+  font-size: var(--text-3xs);
+}
+.auto-tag-scope-list .preference-empty {
+  padding: var(--space-6) var(--space-3);
+}
+
+/* ── 设置 · 标签（研究调色板）─────────────────────────────────────────────
+   这一栏的顺序就是优先级，所以除了改名删除还得能重排。列表不自己开滚动容器：
+   对话框的 .preferences-scroll 是这一屏唯一的滚动槽，再套一层就是两条互相打架的
+   滚动条。色点用工作台那一套 .wb-dot--*，两屏看到的是同一个颜色。 */
+.preference-section--tags {
+  display: grid;
+  gap: var(--space-7);
+}
+.pref-tag-create {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+.pref-tag-create .text-input {
+  min-width: 0;
+  flex: 1;
+}
+.pref-tag-list {
+  display: grid;
+  gap: var(--space-1);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.pref-tag-row {
+  display: grid;
+  min-height: 38px;
+  grid-template-columns: 16px 12px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-5);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  transition:
+    box-shadow var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
+}
+.pref-tag-row:hover {
+  background: var(--fill-hover);
+}
+/* 落点提示只有主线，不涂底：整行泛灰会读成"这行被禁用了"。 */
+.pref-tag-row--drop-top {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.pref-tag-row--drop-bottom {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.pref-tag-grip {
+  color: var(--text-faint);
+  font-size: var(--text-md);
+  line-height: 1;
+  cursor: grab;
+  user-select: none;
+}
+.pref-tag-grip:active {
+  cursor: grabbing;
+}
+/* 双击改名的格子：光标先读成"这是文字"，悬停用主色淡底——和工作台 .wb-editable 同一
+   个语汇，不是灰底。 */
+.pref-tag-name {
+  min-width: 0;
+  padding: var(--space-1) var(--space-3);
+  margin-left: calc(var(--space-3) * -1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: var(--radius-xs);
+  cursor: text;
+}
+.pref-tag-name:hover,
+.pref-tag-name:focus-visible {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.pref-tag-name:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
+.pref-tag-name-input {
+  min-width: 0;
+  width: 100%;
+  height: 28px;
+  font-size: var(--text-sm);
+}
+.pref-tag-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.pref-tag-delete:hover:not(:disabled) {
+  color: var(--danger);
+}
+
+@media (max-width: 760px) {
+  .auto-tag-scope-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.preference-section--automation {
+  padding-bottom: var(--space-5);
+}
+.preference-switch-row {
+  position: relative;
+  display: grid;
+  min-height: 64px;
+  grid-template-columns: minmax(0, 1fr) 38px;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-5) 0;
+  border-top: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  cursor: pointer;
+}
+.preference-switch-row > span,
+.preference-switch-row strong,
+.preference-switch-row small {
+  display: block;
+  min-width: 0;
+}
+.preference-switch-row strong {
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--fw-semibold);
+}
+.preference-switch-row small {
+  margin-top: var(--space-2);
+  color: var(--text-tertiary);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-ui);
+}
+.preference-switch-row input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.preference-switch-row > i {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  background: var(--border-strong);
+  border-radius: var(--radius-lg);
+  transition: background var(--dur-base) var(--ease);
+}
+.preference-switch-row > i::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  content: "";
+  background: var(--surface-raised);
+  border-radius: var(--radius-full);
+  box-shadow: 0 1px 3px rgb(18 25 42 / 0.18);
+  transition: transform var(--dur-base) var(--ease);
+}
+.preference-switch-row input:checked + i {
+  background: var(--accent-fill);
+}
+.preference-switch-row input:checked + i::after {
+  transform: translateX(16px);
+}
+.preference-switch-row input:focus-visible + i {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+.preference-switch-row input:disabled + i {
+  opacity: 0.45;
+}
+
+.article-translation-switch {
+  display: flex;
+  width: min(680px, calc(100% - 84px));
+  min-height: 42px;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  /* a tail `-var(...)` negation invalidates the whole shorthand, centring included */
+  margin: var(--space-7) auto 0;
+  color: var(--text-secondary);
+  font-size: var(--text-2xs);
+}
+.article-translation-switch > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-weight: var(--fw-semibold);
+}
+.article-translation-switch svg {
+  width: 15px;
+  height: 15px;
+  color: var(--accent-strong);
+}
+.article-content--translation {
+  white-space: pre-wrap;
+}
+
+@media (max-width: 900px) {
+  .article-translation-switch {
+    width: calc(100% - 44px);
+  }
+}
+
+/* Form rhythm: keep labels, controls, helper text, and actions on a shared baseline. */
+.dialog-form {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 0;
+}
+.dialog-form > .field-label {
+  display: block;
+  margin: 0 0 var(--space-4);
+  line-height: var(--leading-ui);
+}
+.dialog-form > .field-label:not(:first-child) {
+  margin-top: var(--space-9);
+}
+.dialog-form > .text-input,
+.dialog-form > .select-input {
+  box-sizing: border-box;
+  min-width: 0;
+  /* 控件几何，不是行距：这两个控件是固定 40px 高，1.25 只决定单行文字在框里的
+     基线位置（Blink 用 line box 在内容盒里垂直定位选中项文本）。换成 leading 标尺
+     上的任何一档都会让文字上下偏移几分之一像素，所以留字面值并写明理由。 */
+  line-height: 1.25;
+}
+.ai-model-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: center;
+  margin-top: var(--space-8);
+}
+.ai-model-controls select {
+  min-width: 0;
+}
+@media (max-width: 480px) {
+  .ai-model-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.dialog-form > .field-hint {
+  margin: var(--space-4) 0 0;
+  line-height: var(--leading-ui);
+}
+.dialog-form > .form-error {
+  display: flex;
+  align-items: flex-start;
+  box-sizing: border-box;
+  margin-top: var(--space-8);
+  line-height: var(--leading-ui);
+}
+.dialog-actions {
+  align-items: center;
+  margin-top: var(--space-10);
+}
+.range-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-7);
+  min-height: 28px;
+}
+.range-input {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.range-output {
+  min-width: 2.5ch;
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-solid);
+}
+.checkbox-row {
+  align-items: flex-start;
+  min-height: 24px;
+  margin-top: var(--space-8);
+  line-height: var(--leading-ui);
+}
+.checkbox-row input {
+  flex: 0 0 16px;
+  margin: var(--space-1) 0 0;
+}
+.privacy-confirmation {
+  box-sizing: border-box;
+  align-items: flex-start;
+  padding: var(--space-5) var(--space-6);
+  margin-top: var(--space-8);
+}
+
+/* Apple-style glass is reserved for chrome and floating functional layers. */
+.dialog-overlay {
+  background: rgb(20 28 44 / 0.16);
+  backdrop-filter: blur(14px) saturate(0.86);
+  -webkit-backdrop-filter: blur(14px) saturate(0.86);
+}
+.dialog-content {
+  background: var(--glass-panel);
+  border-color: color-mix(in srgb, var(--glass-border) 78%, var(--border));
+  border-radius: var(--radius-xl);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(36px) saturate(1.7);
+  -webkit-backdrop-filter: blur(36px) saturate(1.7);
+}
+.dialog-header {
+  background: transparent;
+}
+.dialog-form {
+  padding: var(--space-10) var(--space-10) var(--space-10);
+}
+.text-input,
+.select-input {
+  background: color-mix(in srgb, var(--surface-muted) 78%, var(--surface-raised));
+  border-color: transparent;
+  border-radius: var(--radius-lg);
+  box-shadow: none;
+}
+.text-input:hover,
+.select-input:hover {
+  background-color: var(--surface-muted);
+  border-color: transparent;
+}
+.text-input:focus-visible,
+.select-input:focus-visible {
+  outline: 0;
+  border-color: transparent;
+  box-shadow: var(--focus-ring);
+}
+.button {
+  border-radius: var(--radius-lg);
+  box-shadow: none;
+}
+.button--primary {
+  color: var(--accent-solid-ink);
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+}
+.button--primary:hover {
+  background: var(--accent-solid-hover);
+  border-color: var(--accent-solid-hover);
+}
+.field-hint {
+  margin: var(--space-4) 0 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  line-height: var(--leading-ui);
+}
+.sync-provider-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-7) 0;
+  margin-top: var(--space-7);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.sync-account-dialog {
+  width: min(600px, calc(100vw - 28px));
+}
+.sync-account-dialog .dialog-header {
+  min-height: 52px;
+}
+.sync-account-dialog .sync-dialog-form {
+  padding: var(--space-7) var(--space-10) var(--space-9);
+}
+.sync-account-dialog .sync-dialog-form > .field-label:not(:first-child) {
+  margin-top: var(--space-5);
+}
+.sync-account-dialog .text-input,
+.sync-account-dialog .select-input {
+  height: 36px;
+}
+.sync-account-dialog .sync-provider-note {
+  padding: var(--space-4) 0;
+  margin-top: var(--space-5);
+}
+.sync-account-dialog .checkbox-row {
+  min-height: 32px;
+  margin-top: var(--space-4);
+}
+.sync-account-dialog .dialog-actions {
+  margin-top: var(--space-7);
+}
+.sync-provider-note > svg {
+  width: 24px;
+  height: 24px;
+  color: var(--accent-strong);
+}
+.sync-provider-note span,
+.sync-provider-note strong,
+.sync-provider-note small {
+  display: block;
+}
+.sync-provider-note strong {
+  font-size: var(--text-sm);
+}
+.sync-provider-note small {
+  margin-top: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-ui);
+}
+.sync-provider-note__action {
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 0 var(--space-5);
+  margin-left: auto;
+  font-size: var(--text-2xs);
+}
+.form-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  box-sizing: border-box;
+  padding: var(--space-5) var(--space-5);
+  margin: var(--space-8) 0 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-ui);
+}
+.form-status svg {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+}
+.form-status--success {
+  color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-left: 3px solid var(--accent-strong);
+}
+.dialog-actions--split {
+  justify-content: space-between;
+}

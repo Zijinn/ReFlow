@@ -1,0 +1,319 @@
+/* ── Apple 抛光第二波：总览 / 日历 / 详情 / 空状态 ─────────────────── */
+
+/* 总览：图标分层卡片 */
+.wb-stats-grid {
+  gap: var(--space-6);
+}
+.wb-stat-card {
+  padding: var(--space-7) var(--space-8);
+  transition:
+    background-color var(--dur-base) var(--ease),
+    transform var(--dur-base) var(--ease),
+    box-shadow var(--dur-base) var(--ease),
+    border-color var(--dur-base) var(--ease);
+}
+.wb-stat-card:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--elev-raised);
+}
+/* 按压不给缩放：整张卡缩 1% 会连带里面的数字一起动，读起来像页面在抖 */
+.wb-stat-card:active:not(:disabled) {
+  transform: none;
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface-raised));
+}
+.wb-stat-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+/* 图标底板：和表内药丸同一套“淡色底 + 同色图形”，色相令牌共用，
+   所以总览卡的蓝和状态列的蓝一定是同一个蓝。 */
+.wb-stat-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-md);
+  color: var(--wb-tint-ink, var(--text-secondary));
+  background: color-mix(in srgb, var(--wb-tint-hue, var(--text-tertiary)) 12%, transparent);
+}
+.wb-tint--blue {
+  --wb-tint-hue: var(--wb-hue-blue);
+  --wb-tint-ink: var(--wb-hue-blue-ink);
+}
+.wb-tint--orange {
+  --wb-tint-hue: var(--wb-hue-orange);
+  --wb-tint-ink: var(--wb-hue-orange-ink);
+}
+.wb-tint--green {
+  --wb-tint-hue: var(--wb-hue-green);
+  --wb-tint-ink: var(--wb-hue-green-ink);
+}
+.wb-tint--violet {
+  --wb-tint-hue: var(--wb-hue-violet);
+  --wb-tint-ink: var(--wb-hue-violet-ink);
+}
+.wb-stat-label {
+  font-size: var(--text-base);
+  font-weight: var(--fw-semibold);
+  color: var(--text-secondary);
+}
+.wb-stat-number {
+  font-size: var(--text-3xl);
+  font-weight: var(--fw-bold);
+  line-height: var(--leading-metric);
+  letter-spacing: var(--tracking-metric);
+  font-variant-numeric: tabular-nums;
+  margin: var(--space-1) 0 var(--space-2);
+}
+.wb-stat-foot {
+  font-size: var(--text-sm);
+}
+
+/* 面板标题：iOS 分组头 */
+.wb-panel {
+  padding: var(--space-9) var(--space-10);
+}
+.wb-section-head {
+  align-items: baseline;
+  margin-bottom: var(--space-6);
+}
+.wb-section-head h2 {
+  font-size: var(--text-lg);
+  font-weight: var(--fw-bold);
+  line-height: var(--leading-display);
+}
+/* 负字距只给拉丁标题：中文标题吃 -0.005em 会把"整体研究进度"的字缝压到发紧，
+   而字距本来就是随字号变化的量，不是越小越高级。h1 与日历 h2 早就用 :lang(en)
+   分了两种语言（AppShell 会把 documentElement.lang 跟着 locale 走），这里补上同一套。 */
+.wb-section-head h2:lang(en) {
+  letter-spacing: var(--tracking-micro);
+}
+.wb-section-head p {
+  font-size: var(--text-sm);
+  margin-top: var(--space-1);
+}
+.wb-section-head > b {
+  font-size: var(--text-2xl);
+  font-weight: var(--fw-bold);
+  font-variant-numeric: tabular-nums;
+  /* 计数是 21px，跟 .wb-status-item strong 同档（title）；26px 的 .wb-stat-number 才是 metric。
+     纯数字，不需要 :lang 分支。 */
+  letter-spacing: var(--tracking-title);
+  line-height: var(--leading-metric);
+}
+
+/* 进度条底槽/填充见上方规范定义，这里只留看板特有的容器 */
+.wb-dashboard-progress-list {
+  gap: var(--space-6);
+}
+.wb-dashboard-progress-item {
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-lg);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.wb-dashboard-progress-item:hover {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+/* 最近动态：圆点 + 连接线 */
+.wb-timeline-item--dot {
+  position: relative;
+  padding-left: 18px;
+}
+.wb-timeline-item--dot::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.wb-timeline-item--dot::after {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 20px;
+  bottom: -8px;
+  width: 1px;
+  background: var(--border);
+}
+.wb-timeline-item--dot:last-child::after {
+  display: none;
+}
+.wb-timeline-date {
+  font-size: var(--text-sm);
+}
+.wb-timeline-content strong {
+  font-weight: var(--fw-semibold);
+  line-height: var(--leading-ui);
+}
+.wb-timeline-content .wb-muted {
+  font-size: var(--text-sm);
+}
+
+/* 优先卡片：顶行 + 百分比 */
+.wb-cards-grid {
+  gap: var(--space-6);
+}
+.wb-card {
+  border-radius: var(--radius-xl);
+  gap: var(--space-5);
+  transition:
+    transform var(--dur-base) var(--ease),
+    box-shadow var(--dur-base) var(--ease);
+}
+.wb-card:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--elev-raised);
+}
+.wb-card-toprow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.wb-card-eyebrow {
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--tracking-label);
+}
+.wb-card-pct {
+  font-size: var(--text-md);
+  font-weight: var(--fw-bold);
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-strong);
+}
+.wb-card-title {
+  font-size: var(--text-md);
+  line-height: var(--leading-ui);
+}
+
+/* 日历：导航按钮只改字形大小，几何与反馈族都继承 .wb-icon-btn / .wb-btn。
+   这里原来另写了一套主色 8%→15%→24% 的阶梯，和表内同名按钮的红、
+   弹层项的蓝各不相同——三处"纯图标控件"三种反应。
+   又写过 30×30 和胶囊圆角：同一个 .wb-icon-btn 在表里 28、在日历 30，
+   同一排"今天"和工具栏的"导出成果"一个胶囊一个 10px 圆角。高度/圆角
+   现在都由令牌给（--wb-icon-h / .wb-btn 的 radius-lg），此处不再另写。 */
+.wb-cal-nav .wb-icon-btn {
+  color: var(--text-secondary);
+  font-size: var(--text-lg);
+}
+
+/* 展开详情：内嵌卡片 + 历史时间线轨道 */
+.wb-table .wb-row-detail > td {
+  padding: var(--space-7) var(--space-8);
+  /* 详情行是挂载出来的，没有这一步就是一块内容突然砸进表格。
+     只做淡入，不做高度动画——<tr> 的高度动画必然引起整表跳动。 */
+  animation: wb-detail-in var(--dur-base) var(--ease);
+}
+@keyframes wb-detail-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.wb-detail-grid {
+  padding: var(--space-8) var(--space-9);
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+}
+.wb-history-head {
+  margin-bottom: var(--space-4);
+}
+/* 历史面板的小标题和 .wb-eyebrow / .wb-card-eyebrow 是同一类"眉标"：12px 以下放宽
+   字距是为了看得清，不是装饰。原来这里只放宽一半（0.01em），同一段里三处眉标两种松紧。 */
+.wb-history-head .wb-muted {
+  font-size: var(--text-sm);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--tracking-label);
+}
+.wb-card-line {
+  font-size: var(--text-base);
+}
+.wb-detail-meta {
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 空状态：居中呼吸感 */
+.wb-empty {
+  padding: var(--space-14) var(--space-10);
+  font-size: var(--text-base);
+  line-height: var(--leading-prose);
+}
+
+/* 引用视图：双栏卡片 */
+.wb-reference-column-head h2 {
+  font-size: var(--text-md);
+  font-weight: var(--fw-bold);
+  line-height: var(--leading-ui);
+}
+.wb-reference-list li {
+  font-size: var(--text-base);
+}
+.wb-helper-note {
+  font-size: var(--text-sm);
+  line-height: var(--leading-prose);
+}
+.wb-email-row,
+.wb-reference-copy-row {
+  font-size: var(--text-base);
+}
+.wb-email-input {
+  /* 控件高度归控件标尺：body 的 ui 默认值让 13px 的行盒从 16.5 涨到 18.9，
+     原来 min-height:36 加 padding 10/12 实测已经是 38（写的设计值 36 根本没生效），
+     再涨就是 40.8——和带上其它控件差 2.8px。改成走 --wb-band-h 并用 solid 档把行盒
+     压回内容以下，于是 38 由 min-height 说话，和工具栏那一条带同高。 */
+  min-height: var(--wb-band-h);
+  line-height: var(--leading-solid);
+  border-radius: var(--radius-lg);
+}
+.wb-view-switch {
+  border-radius: var(--radius-lg);
+  padding: var(--space-1);
+  gap: var(--space-1);
+  background: var(--segment-track);
+  border-color: transparent;
+}
+.wb-view-btn {
+  border-radius: var(--radius-md);
+  font-weight: var(--fw-medium);
+}
+.wb-view-btn--active {
+  background: var(--segment-pill);
+  color: var(--segment-pill-ink);
+  box-shadow: var(--segment-pill-shadow);
+  font-weight: var(--fw-semibold);
+}
+
+/* 阶段勾选泡的几何与按压缩在 phase3-research.css（它在 styles.css 之后加载，
+   同特异度才是生效的那一份）；这里只留圆角与静置态。 */
+
+/* 深色模式：淡色底要更实一点才压得住黑底 */
+:root[data-theme="dark"] .wb-stat-icon {
+  background: color-mix(in srgb, currentColor 24%, transparent);
+}
+
+/* 移动端：抬头指标可横滑。工具栏的停靠见下面 phase5 的 760px 分支——
+   那一档里搜索会换成独占一行，工具栏变成两行，再粘在导航下面就吃掉太多高度。 */
+@media (max-width: 900px) {
+  .wb-header {
+    flex-direction: column;
+  }
+  .wb-status-bar {
+    width: 100%;
+    overflow-x: auto;
+    padding-bottom: var(--space-2);
+  }
+  .wb-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

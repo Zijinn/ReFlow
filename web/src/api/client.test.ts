@@ -227,3 +227,20 @@ describe("desktop file uploads", () => {
     )
   })
 })
+
+describe("journal-local state filters", () => {
+  it.each(["feed", "folder", "tag"] as const)("keeps %s restrictions on both the list and the mark-read request", async kind => {
+    const mock = vi.spyOn(globalThis, "fetch").mockImplementation(() =>
+      Promise.resolve(new Response(JSON.stringify({ items: [], updated: 0 }), { status: 200 })),
+    )
+    const scope = { kind, id: "journal", title: "Economics", state: "starred" } as const
+    const { listEntries } = await import("./client")
+    await listEntries({ scope, query: "trade" })
+    await markEntriesRead(scope, "trade")
+    const list = new URL(mock.mock.calls[0]?.[0] as string, "http://localhost")
+    const params = { [kind + "_id"]: scope.id, state: "starred", query: "trade" }
+    for (const [key, value] of Object.entries(params)) expect(list.searchParams.get(key)).toBe(value)
+    const mark = mock.mock.calls.find(([url]) => typeof url === "string" && url.endsWith("/entries/mark-read"))
+    expect(JSON.parse(mark![1]?.body as string)).toEqual(params)
+  })
+})

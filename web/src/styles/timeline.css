@@ -1,0 +1,352 @@
+.timeline {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface-raised);
+}
+.pane-header {
+  min-height: 64px;
+  flex: 0 0 auto;
+  gap: var(--space-6);
+  padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 10px
+    max(16px, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--border);
+}
+.pane-header__titles {
+  min-width: 0;
+}
+.pane-header__context {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--text-secondary);
+}
+.pane-header h1 {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--text-2xl);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pane-header__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.button {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  padding: 0 var(--space-6);
+  font-size: var(--text-base);
+  font-weight: var(--fw-semibold);
+  line-height: var(--leading-ui);
+  white-space: nowrap;
+  text-decoration: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.button svg {
+  width: 16px;
+  height: 16px;
+}
+.button--quiet {
+  color: var(--text-secondary);
+  background: transparent;
+}
+.button--quiet:hover {
+  color: var(--text);
+  background: var(--surface-muted);
+}
+.button--secondary {
+  color: var(--text);
+  background: var(--surface);
+  border-color: var(--border-strong);
+}
+.button--secondary:hover {
+  background: var(--surface-muted);
+}
+.button--danger {
+  color: var(--danger-solid-ink);
+  background: var(--danger-solid);
+  border-color: var(--danger-solid);
+}
+.button--danger:hover {
+  filter: brightness(1.07);
+}
+
+.timeline-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* 静止/显形两档由文件开头那一节内嵌滚动条族负责。这里不能再写 scrollbar-width /
+     scrollbar-color：它们只要计算值不是 auto，整族 ::-webkit-scrollbar 就作废。 */
+}
+.timeline-list {
+  position: relative;
+  width: 100%;
+}
+.timeline-list__row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 0;
+}
+.timeline-entry {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30px;
+}
+.timeline-entry__main {
+  display: block;
+  min-width: 0;
+  padding: var(--space-7) var(--space-4) var(--space-7) var(--space-8);
+  overflow: hidden;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.timeline-entry__meta {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-5);
+  min-width: 0;
+  font-size: var(--text-2xs);
+  color: var(--text-secondary);
+}
+.timeline-entry__feed {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.timeline-entry__meta time {
+  flex: 0 0 auto;
+}
+/* Anchor the marker inside the button so both scroll and reader panes keep it visible. */
+.unread-dot {
+  position: absolute;
+  inset-inline-start: -15px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: var(--space-4);
+  height: var(--space-4);
+  background: var(--article-unread);
+  border-radius: var(--radius-full);
+}
+@media (forced-colors: active) {
+  .unread-dot {
+    border: 2px solid ButtonText;
+  }
+}
+.timeline-entry h2 {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--text-md);
+  font-weight: var(--fw-bold);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.timeline-entry p {
+  display: -webkit-box;
+  margin: var(--space-3) 0 0;
+  overflow: hidden;
+  font-size: var(--text-base);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.timeline-entry__author {
+  display: block;
+  margin-top: var(--space-4);
+  overflow: hidden;
+  font-size: var(--text-2xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.timeline-entry__doi {
+  display: inline-block;
+  margin-top: var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--text-3xs);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--tracking-meta);
+  color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  border-radius: var(--radius-full);
+}
+.entry-star {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  align-self: start;
+  padding: 0;
+  place-items: center;
+  color: var(--text-tertiary);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.timeline-entry:hover .entry-star,
+.entry-star--active,
+.entry-star:focus-visible {
+  opacity: 1;
+}
+.entry-star:hover,
+.entry-star--active,
+.reader-star.icon-button--active {
+  color: var(--article-star);
+  background-color: rgb(236 164 40 / 14%);
+}
+.entry-star--active:hover {
+  background-color: rgb(236 164 40 / 24%);
+}
+.entry-star svg {
+  width: 16px;
+  height: 16px;
+}
+.timeline-entry .entry-star--active svg,
+.reader-star.icon-button--active svg {
+  width: 21px;
+  height: 21px;
+}
+.timeline-entry--compact {
+  min-height: 68px;
+}
+.timeline-entry--compact .timeline-entry__main {
+  padding-top: var(--space-5);
+  padding-bottom: var(--space-5);
+}
+.timeline-entry--compact h2 {
+  -webkit-line-clamp: 1;
+}
+.timeline-entry--compact .timeline-entry__author {
+  display: none;
+}
+.timeline-entry--compact .timeline-entry__doi {
+  margin-top: var(--space-2);
+}
+.timeline-entry--card {
+  overflow: hidden;
+  border-radius: var(--radius-xl);
+}
+.timeline-entry--card.timeline-entry--selected {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  box-shadow:
+    inset 3px 0 0 var(--accent),
+    0 1px 2px rgb(20 22 26 / 0.04),
+    0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.timeline-entry--image.timeline-entry--has-image,
+.timeline-entry--magazine.timeline-entry--has-image,
+.timeline-entry--card.timeline-entry--has-image {
+  grid-template-columns: minmax(0, 1fr) 92px 30px;
+}
+.timeline-entry__image {
+  margin-left: var(--space-4);
+  object-fit: cover;
+  border-radius: var(--radius-xs);
+}
+.timeline-loading-more {
+  display: flex;
+  height: 48px;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.timeline__empty,
+.pane-state {
+  display: flex;
+  width: min(320px, calc(100% - 40px));
+  flex: 1;
+  align-self: center;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding-bottom: 8vh;
+}
+.empty-mark {
+  display: grid;
+  width: 58px;
+  gap: var(--space-4);
+  margin-bottom: var(--space-10);
+}
+.empty-mark span {
+  display: block;
+  height: 7px;
+  border-radius: var(--radius-xs);
+}
+.empty-mark span:nth-child(1) {
+  width: 58px;
+}
+.empty-mark span:nth-child(2) {
+  width: 42px;
+  margin-left: var(--space-4);
+}
+.empty-mark span:nth-child(3) {
+  width: 24px;
+  margin-left: 17px;
+}
+.timeline__empty h2,
+.pane-state h2 {
+  margin: 0;
+  font-size: var(--text-2xl);
+  line-height: var(--leading-display);
+}
+.timeline__empty p,
+.pane-state p {
+  max-width: 34ch;
+  margin: var(--space-4) 0 var(--space-9);
+  font-size: var(--text-base);
+  line-height: var(--leading-ui);
+  color: var(--text-secondary);
+}
+.pane-state > svg {
+  width: 30px;
+  height: 30px;
+  margin-bottom: var(--space-9);
+  color: var(--danger-strong);
+}
+.timeline-skeleton {
+  padding: var(--space-1) var(--space-9);
+}
+.skeleton-row {
+  display: grid;
+  gap: var(--space-5);
+  height: 110px;
+  align-content: center;
+  border-bottom: 1px solid var(--border);
+}
+.skeleton-row span {
+  height: 10px;
+  background: var(--surface-muted);
+  border-radius: var(--radius-xs);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+.skeleton-row span:nth-child(1) {
+  width: 38%;
+}
+.skeleton-row span:nth-child(2) {
+  width: 85%;
+  height: 14px;
+}
+.skeleton-row span:nth-child(3) {
+  width: 68%;
+}

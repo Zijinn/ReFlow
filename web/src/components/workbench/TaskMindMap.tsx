@@ -1,18 +1,15 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useTaskThreads } from "./useWorkbenchData"
+import { useQueryClient } from "@tanstack/react-query"
 import { ArrowRight, Plus, TreeStructure } from "@phosphor-icons/react"
 import { useMemo, useRef, useState } from "react"
 
-import { APIError, importTaskOutline, listTaskThreads } from "../../api/client"
+import { APIError, importTaskOutline } from "../../api/client"
 import { ConfirmDialog } from "../ConfirmDialog"
 import { useTranslation } from "../../lib/i18n"
 import { useOnlineState } from "../../lib/online"
 import { toast } from "../../store/toast"
 import { TASK_QUERY_KEY } from "./taskQueryKeys"
-import {
-  parseTaskOutline,
-  taskThreadToMarkdown,
-  type TaskOutline,
-} from "../../lib/taskOutline"
+import { parseTaskOutline, taskThreadToMarkdown, type TaskOutline } from "../../lib/taskOutline"
 
 export function TaskMindMap(props: { offline?: boolean; onImported: () => void }) {
   const { t } = useTranslation()
@@ -28,10 +25,7 @@ export function TaskMindMap(props: { offline?: boolean; onImported: () => void }
   const importAttempt = useRef<{ source: string; id: string } | null>(null)
   const importLock = useRef(false)
 
-  const threadsQuery = useQuery({
-    queryKey: TASK_QUERY_KEY,
-    queryFn: ({ signal }: { signal: AbortSignal }) => listTaskThreads(signal),
-  })
+  const threadsQuery = useTaskThreads()
   const threads = useMemo(() => threadsQuery.data?.items ?? [], [threadsQuery.data?.items])
   const thread = threads.find((entry) => entry.id === selectedThread)
   const parsed = useMemo(() => parseTaskOutline(markdown), [markdown])
@@ -82,9 +76,14 @@ export function TaskMindMap(props: { offline?: boolean; onImported: () => void }
       setSelectedThread(imported.id)
       props.onImported()
     } catch (error) {
-      const detail = error instanceof APIError
-        ? [error.message, `HTTP ${error.status}`, error.code, error.requestID].filter(Boolean).join(" · ")
-        : error instanceof Error ? error.message : ""
+      const detail =
+        error instanceof APIError
+          ? [error.message, `HTTP ${error.status}`, error.code, error.requestID]
+              .filter(Boolean)
+              .join(" · ")
+          : error instanceof Error
+            ? error.message
+            : ""
       const message = [t("taskMindImportFailed"), detail].filter(Boolean).join(" ")
       setImportError(message)
       toast(message)
@@ -111,7 +110,9 @@ export function TaskMindMap(props: { offline?: boolean; onImported: () => void }
           >
             <option value="">{t("taskMindNew")}</option>
             {threads.map((entry) => (
-              <option key={entry.id} value={entry.id}>{entry.name}</option>
+              <option key={entry.id} value={entry.id}>
+                {entry.name}
+              </option>
             ))}
           </select>
           <button
@@ -182,8 +183,12 @@ export function TaskMindMap(props: { offline?: boolean; onImported: () => void }
             aria-label={t("taskMindSource")}
             aria-describedby="task-mind-source-hint task-mind-limits-hint"
           />
-          <p id="task-mind-source-hint" className="wb-tm-mind-foot">{t("taskMindSourceHint")}</p>
-          <p id="task-mind-limits-hint" className="wb-tm-mind-foot">{t("taskMindLimitsHint")}</p>
+          <p id="task-mind-source-hint" className="wb-tm-mind-foot">
+            {t("taskMindSourceHint")}
+          </p>
+          <p id="task-mind-limits-hint" className="wb-tm-mind-foot">
+            {t("taskMindLimitsHint")}
+          </p>
           <p className="wb-tm-mind-foot">{t("taskMindExistingHint")}</p>
         </section>
 
@@ -193,7 +198,11 @@ export function TaskMindMap(props: { offline?: boolean; onImported: () => void }
               <TreeStructure size={14} aria-hidden="true" />
               {t("taskMindPreview")}
             </span>
-            {parsed.ok && <small>{t("taskMindLayerCount").replace("{count}", String(parsed.outline.layers.length))}</small>}
+            {parsed.ok && (
+              <small>
+                {t("taskMindLayerCount").replace("{count}", String(parsed.outline.layers.length))}
+              </small>
+            )}
           </div>
           {parsed.ok ? (
             <MindTree outline={parsed.outline} />
@@ -209,7 +218,9 @@ export function TaskMindMap(props: { offline?: boolean; onImported: () => void }
         open={replacement !== null}
         message={t("taskMindReplaceConfirm")}
         onConfirm={confirmReplacement}
-        onOpenChange={(open) => { if (!open) setReplacement(null) }}
+        onOpenChange={(open) => {
+          if (!open) setReplacement(null)
+        }}
       />
     </div>
   )

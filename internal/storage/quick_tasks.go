@@ -84,10 +84,6 @@ func marshalQuickTaskTags(tags []string) (string, error) {
 	return string(body), nil
 }
 
-type rowQueryer interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
-
 func requireQuickTaskPaper(ctx context.Context, q rowQueryer, profileID, paperID string) error {
 	var exists bool
 	if err := q.QueryRowContext(ctx,
@@ -154,6 +150,25 @@ func nextQuickTaskPosition(ctx context.Context, tx *sql.Tx, profileID string) (i
 	return int(min.Int64) - 1, nil
 }
 
+func quickTaskPaper(ctx context.Context, q rowQueryer, profileID string, paperID *string) (any, error) {
+	id := strings.TrimSpace(valueOrEmpty(paperID))
+	if id == "" {
+		return nil, nil
+	}
+	if err := requireQuickTaskPaper(ctx, q, profileID, id); err != nil {
+		return nil, err
+	}
+	return id, nil
+}
+
+func quickTaskTagsJSON(tags []string) (string, error) {
+	normalized, err := normalizeQuickTaskTags(tags)
+	if err != nil {
+		return "", err
+	}
+	return marshalQuickTaskTags(normalized)
+}
+
 // CreateQuickTask adds one flat task. Position is MIN-1 so a new task lands on
 // top, matching the research table's "new row first" convention.
 func CreateQuickTask(ctx context.Context, db *sql.DB, profileID, title, notes, startDate, dueDate string, paperID *string, tags []string) (domain.QuickTask, error) {
@@ -165,11 +180,7 @@ func CreateQuickTask(ctx context.Context, db *sql.DB, profileID, title, notes, s
 	if err := validateTaskText(taskScopeQuickTask, "notes", notes, quickTaskNoteLimit); err != nil {
 		return domain.QuickTask{}, err
 	}
-	normalizedTags, err := normalizeQuickTaskTags(tags)
-	if err != nil {
-		return domain.QuickTask{}, err
-	}
-	tagsJSON, err := marshalQuickTaskTags(normalizedTags)
+	tagsJSON, err := quickTaskTagsJSON(tags)
 	if err != nil {
 		return domain.QuickTask{}, err
 	}
@@ -189,15 +200,9 @@ func CreateQuickTask(ctx context.Context, db *sql.DB, profileID, title, notes, s
 		return domain.QuickTask{}, fmt.Errorf("begin quick task create: %w", err)
 	}
 	defer tx.Rollback()
-	var linkedPaper any
-	if paperID != nil {
-		trimmed := strings.TrimSpace(*paperID)
-		if trimmed != "" {
-			if err := requireQuickTaskPaper(ctx, tx, profileID, trimmed); err != nil {
-				return domain.QuickTask{}, err
-			}
-			linkedPaper = trimmed
-		}
+	linkedPaper, err := quickTaskPaper(ctx, tx, profileID, paperID)
+	if err != nil {
+		return domain.QuickTask{}, err
 	}
 	position, err := nextQuickTaskPosition(ctx, tx, profileID)
 	if err != nil {
@@ -242,11 +247,7 @@ func UpdateQuickTask(ctx context.Context, db *sql.DB, profileID, id string, patc
 		args = append(args, notes)
 	}
 	if patch.Tags != nil {
-		normalizedTags, err := normalizeQuickTaskTags(*patch.Tags)
-		if err != nil {
-			return domain.QuickTask{}, err
-		}
-		tagsJSON, err := marshalQuickTaskTags(normalizedTags)
+		tagsJSON, err := quickTaskTagsJSON(*patch.Tags)
 		if err != nil {
 			return domain.QuickTask{}, err
 		}
@@ -274,34 +275,16 @@ func UpdateQuickTask(ctx context.Context, db *sql.DB, profileID, id string, patc
 		return domain.QuickTask{}, err
 	}
 	if patch.SetPaperID {
-		var linked any
-		if patch.PaperID != nil {
-			trimmed := strings.TrimSpace(*patch.PaperID)
-			if trimmed != "" {
-				if err := requireQuickTaskPaper(ctx, db, profileID, trimmed); err != nil {
-					return domain.QuickTask{}, err
-				}
-				linked = trimmed
-			}
+		linked, err := quickTaskPaper(ctx, db, profileID, patch.PaperID)
+		if err != nil {
+			return domain.QuickTask{}, err
 		}
 		sets = append(sets, "paper_id = ?")
 		args = append(args, linked)
 	}
-	if patch.Completed != nil {
-		if *patch.Completed {
-			if current.CompletedAt == "" {
-				sets = append(sets, "completed_at = ?")
-				args = append(args, formatTime(time.Now().UTC()))
-			}
-		} else {
-			sets = append(sets, "completed_at = '', archived = 0, restored_at = ''")
-		}
-	}
-	if patch.Archived != nil && (patch.Completed == nil || *patch.Completed) {
-		if *patch.Archived && !current.Completed && patch.Completed == nil {
-			return domain.QuickTask{}, taskValidationf(taskScopeQuickTask, "cannot archive an open task")
-		}
-		sets, args = appendTaskArchivePatch(sets, args, *patch.Archived)
+	sets, args, err = applyQuickTaskCompletion(current, patch, sets, args)
+	if err != nil {
+		return domain.QuickTask{}, err
 	}
 	if patch.Position != nil {
 		// New quick tasks are positioned with MIN(position)-1, so negative
@@ -323,4 +306,25 @@ func UpdateQuickTask(ctx context.Context, db *sql.DB, profileID, id string, patc
 
 func DeleteQuickTask(ctx context.Context, db *sql.DB, profileID, id string) error {
 	return deleteWithRecovery(ctx, db, profileID, "quick_tasks", id)
+}
+
+// Reopening clears archival state even if the patch also requests an archive.
+// Repeated completion preserves the original completion timestamp.
+func applyQuickTaskCompletion(current domain.QuickTask, patch domain.QuickTaskPatch, sets []string, args []any) ([]string, []any, error) {
+	if patch.Completed != nil {
+		if !*patch.Completed {
+			return append(sets, "completed_at = '', archived = 0, restored_at = ''"), args, nil
+		}
+		if current.CompletedAt == "" {
+			sets = append(sets, "completed_at = ?")
+			args = append(args, formatTime(time.Now().UTC()))
+		}
+	}
+	if patch.Archived != nil {
+		if *patch.Archived && !current.Completed && patch.Completed == nil {
+			return nil, nil, taskValidationf(taskScopeQuickTask, "cannot archive an open task")
+		}
+		sets, args = appendTaskArchivePatch(sets, args, *patch.Archived)
+	}
+	return sets, args, nil
 }

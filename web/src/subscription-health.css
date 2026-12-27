@@ -1,0 +1,118 @@
+.health-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 0;
+  padding: 3px 6px;
+  min-height: 25px;
+  color: var(--lg-quiet);
+  background: transparent;
+  border-radius: 6px;
+  font: 600 12px/1 var(--font-ui);
+  cursor: pointer;
+}
+.health-trigger svg {
+  width: 16px;
+  height: 16px;
+}
+.health-trigger[data-alert="true"] {
+  background: color-mix(in srgb, var(--reading-warning) 9%, transparent);
+  color: var(--reading-warning);
+}
+.health-trigger:hover {
+  background: var(--reading-tint);
+}
+@media (min-width: 901px) {
+  .timeline .health-trigger {
+    display: none;
+  }
+}
+:root[data-theme] .dialog-content.journal-health {
+  display: flex;
+  flex-direction: column;
+  width: min(690px, calc(100% - 28px));
+  max-width: none;
+  max-height: min(780px, calc(100dvh - 42px));
+  padding: 23px;
+  gap: 13px;
+  background: var(--surface-raised);
+  color: var(--text);
+  overflow: hidden;
+}
+.journal-health .dialog-header {
+  margin: 0;
+  padding: 0;
+}
+.journal-health p,
+.journal-health__action,
+.journal-health li > span {
+  margin: 0;
+  font-size: 13px;
+  color: var(--lg-quiet);
+  line-height: 1.6;
+}
+.journal-health__action {
+  background: var(--reading-tint);
+  padding: 14px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.journal-health .button {
+  flex-shrink: 0;
+}
+.journal-health__list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.journal-health__list li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 15px 4px;
+  border-top: 1px solid var(--lg-line);
+}
+.journal-health__list li > svg {
+  height: 18px;
+  width: 18px;
+  color: var(--reading-warning);
+  align-self: start;
+  margin-top: 2px;
+}
+.journal-health__list li > svg.is-covered {
+  color: var(--reading-good);
+}
+.journal-health .journal-health__name {
+  font-size: 15px;
+  color: var(--text);
+  font-weight: 620;
+  margin-bottom: 3px;
+  overflow-wrap: anywhere;
+}
+.journal-health p.journal-health__provider,
+.journal-health p.journal-health__feedback {
+  color: var(--reading-accent);
+}
+@media (max-width: 580px) {
+  :root[data-theme] .dialog-content.journal-health {
+    padding: 16px;
+  }
+  .journal-health__action {
+    flex-wrap: wrap;
+    gap: 9px;
+  }
+  .journal-health__list li {
+    grid-template-columns: 18px minmax(0, 1fr);
+  }
+  .journal-health__list li > :last-child {
+    grid-column: 2;
+    justify-self: start;
+  }
+}

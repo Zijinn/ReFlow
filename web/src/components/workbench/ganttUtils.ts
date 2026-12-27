@@ -53,7 +53,10 @@ export interface GanttWindow {
 export function useGanttWindow(initialMode: GanttMode = "week"): GanttWindow {
   const [mode, setMode] = useState<GanttMode>(initialMode)
   const [anchor, setAnchor] = useState<Date>(() => startOfDay(new Date()))
-  const windowStart = mode === "week" ? startOfWeek(anchor) : startOfMonth(anchor)
+  const windowStart = useMemo(
+    () => (mode === "week" ? startOfWeek(anchor) : startOfMonth(anchor)),
+    [anchor, mode],
+  )
   const dayCount = mode === "week" ? 7 : daysInMonth(anchor)
   const days = useMemo(
     () => Array.from({ length: dayCount }, (_, index) => addDays(windowStart, index)),

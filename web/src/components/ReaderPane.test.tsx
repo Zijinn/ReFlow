@@ -446,66 +446,87 @@ it("runs AI quick actions from the toolbar menu without opening the panel", asyn
   fetchMock.mockRestore()
 })
 
-it("shows key point results in a toast instead of opening the panel", async () => {
-  const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
-    const url =
-      typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url
-    if (url.includes("/entries/entry-1/ai/key-points") && init?.method === "POST") {
-      return Promise.resolve(
-        jsonResponse({
-          result: {
-            id: "result-2",
-            ai_profile_id: "profile-1",
-            entry_id: "entry-1",
-            operation: "key_points",
-            language: "English",
-            input_hash: "hash",
-            result_text: "Point one\nPoint two",
-            usage: { total_tokens: 20 },
-            created_at: "2026-08-15T00:00:00Z",
-          },
-          job: null,
-        }),
-      )
+it.each(["immediate", "queued"])(
+  "shows %s key points even when translation and the panel are off",
+  async (mode) => {
+    const result = {
+      id: "result-2",
+      ai_profile_id: "profile-1",
+      entry_id: "entry-1",
+      operation: "key_points",
+      language: "English",
+      input_hash: "hash",
+      result_text: "Point one\\nPoint two",
+      usage: { total_tokens: 20 },
+      created_at: "2026-08-15T00:00:00Z",
     }
-    return Promise.resolve(jsonResponse({ items: [] }))
-  })
-  useReaderStore.setState({
-    locale: "en-US",
-    theme: "system",
-    readerAppearance: { fontFamily: "serif", fontSize: 19, lineHeight: 1.8 },
-    annotations: [],
-  })
-  const onToggleAI = vi.fn()
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
-    <QueryClientProvider client={client}>
-      <ReaderPane
-        summary={detail}
-        detail={detail}
-        isLoading={false}
-        error={null}
-        mutationPending={false}
-        readabilityPending={false}
-        aiProfiles={[aiProfile]}
-        tags={[]}
-        onBack={vi.fn()}
-        onRetry={vi.fn()}
-        onStateChange={vi.fn()}
-        onTagsChange={vi.fn()}
-        onFetchReadability={vi.fn()}
-        onConfigureAI={vi.fn()}
-        onToggleAI={onToggleAI}
-      />
-    </QueryClientProvider>,
-  )
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url
+      if (url.includes("/entries/entry-1/ai/key-points") && init?.method === "POST") {
+        return Promise.resolve(
+          jsonResponse(
+            mode === "queued" ? { job: { id: "job-1", state: "queued" } } : { result, job: null },
+          ),
+        )
+      }
+      if (url.includes("/jobs/job-1"))
+        return Promise.resolve(jsonResponse({ id: "job-1", state: "succeeded" }))
+      if (url.includes("/entries/entry-1/ai-results"))
+        return Promise.resolve(
+          jsonResponse({
+            items: [
+              result,
+              {
+                ...result,
+                id: "old",
+                operation: "translation",
+                result_text: "Previous translation",
+              },
+            ],
+          }),
+        )
+      return Promise.resolve(jsonResponse({ items: [] }))
+    })
+    useReaderStore.setState({
+      locale: "en-US",
+      alwaysTranslateContent: false,
+      theme: "system",
+      readerAppearance: { fontFamily: "serif", fontSize: 19, lineHeight: 1.8 },
+      annotations: [],
+    })
+    const onToggleAI = vi.fn()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <ReaderPane
+          summary={detail}
+          detail={detail}
+          isLoading={false}
+          error={null}
+          mutationPending={false}
+          readabilityPending={false}
+          aiProfiles={[aiProfile]}
+          tags={[]}
+          onBack={vi.fn()}
+          onRetry={vi.fn()}
+          onStateChange={vi.fn()}
+          onTagsChange={vi.fn()}
+          onFetchReadability={vi.fn()}
+          onConfigureAI={vi.fn()}
+          onToggleAI={onToggleAI}
+        />
+      </QueryClientProvider>,
+    )
 
-  fireEvent.click(screen.getByRole("button", { name: "AI assistant" }))
-  fireEvent.click(screen.getByRole("menuitem", { name: "Key points" }))
-  expect(await screen.findByRole("status")).toHaveTextContent("Point one")
-  expect(onToggleAI).not.toHaveBeenCalled()
-  fetchMock.mockRestore()
-})
+    fireEvent.click(screen.getByRole("button", { name: "AI assistant" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Key points" }))
+    expect(await screen.findByRole("status")).toHaveTextContent("Point one")
+    expect(screen.queryByText("Previous translation")).toBeNull()
+    expect(onToggleAI).not.toHaveBeenCalled()
+    fetchMock.mockRestore()
+  },
+)
 
 it("opens the AI panel only from the chat menu item", () => {
   useReaderStore.setState({

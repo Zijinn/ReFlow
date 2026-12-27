@@ -170,7 +170,7 @@ func SaveFeedSubscription(ctx context.Context, db *sql.DB, sourceURL, canonicalU
 		return domain.Feed{}, err
 	}
 
-	if _, err := upsertEntries(ctx, tx, profileID, feedID, parsed.Entries, now); err != nil {
+	if _, err := saveEntries(ctx, tx, profileID, feedID, parsed.Entries, now, fromPrimary); err != nil {
 		return domain.Feed{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -199,7 +199,13 @@ func SaveFeedRefresh(
 	if err != nil {
 		return nil, err
 	}
-	contentKind := domain.DetectContentKind("", parsed.SiteURL, parsed.Entries)
+	var originalURL string
+	if err := tx.QueryRowContext(ctx, "SELECT url FROM feeds WHERE id=?", feedID).Scan(&originalURL); errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	contentKind := domain.DetectContentKind(originalURL, parsed.SiteURL, parsed.Entries)
 	result, err := tx.ExecContext(ctx, `
 		UPDATE feeds SET
 			site_url = ?, title = ?, description = ?, icon_url = ?, format = ?,
@@ -220,7 +226,7 @@ func SaveFeedRefresh(
 		return nil, ErrNotFound
 	}
 
-	inserted, err := upsertEntries(ctx, tx, profileID, feedID, parsed.Entries, now)
+	inserted, err := saveEntries(ctx, tx, profileID, feedID, parsed.Entries, now, fromPrimary)
 	if err != nil {
 		return nil, err
 	}
@@ -293,6 +299,10 @@ func DeleteSubscription(ctx context.Context, db *sql.DB, profileID, feedID strin
 		return fmt.Errorf("begin delete subscription: %w", err)
 	}
 	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM journal_supplements WHERE feed_id=? AND EXISTS (
+ SELECT 1 FROM active_subscriptions WHERE profile_id=? AND feed_id=?)`, feedID, profileID, feedID); err != nil {
+		return err
+	}
 	// Preserve membership even for previously unseen entries of a shared feed.
 	if _, err := tx.ExecContext(ctx, `
     INSERT INTO entry_states(profile_id, entry_id)
@@ -324,120 +334,6 @@ func DeleteSubscription(ctx context.Context, db *sql.DB, profileID, feedID strin
 	return tx.Commit()
 }
 
-func ListSubscriptions(ctx context.Context, db *sql.DB, profileID string) ([]domain.Subscription, error) {
-	rows, err := db.QueryContext(ctx, `
-		SELECT s.id, s.profile_id, s.feed_id, s.folder_id, s.position,
-			COALESCE(s.title_override, f.title), f.icon_url, f.url, f.site_url,
-			(SELECT COUNT(*) FROM entries e
-				LEFT JOIN entry_states es ON es.entry_id = e.id AND es.profile_id = s.profile_id
-				WHERE e.feed_id = s.feed_id AND COALESCE(es.is_read, 0) = 0),
-			s.view_mode, s.refresh_policy, s.refresh_interval_minutes,
-			f.failure_count, f.last_error_code, f.last_error_message, f.last_success_at,
-			s.hide_from_timeline, s.created_at, s.updated_at
-		FROM active_subscriptions s
-		JOIN feeds f ON f.id = s.feed_id
-		WHERE s.profile_id = ?
-		ORDER BY COALESCE(s.folder_id, ''), s.position, COALESCE(s.title_override, f.title) COLLATE NOCASE, s.id`, profileID)
-	if err != nil {
-		return nil, fmt.Errorf("list subscriptions: %w", err)
-	}
-	defer rows.Close()
-
-	items := make([]domain.Subscription, 0)
-	for rows.Next() {
-		var item domain.Subscription
-		var folderID, iconURL, siteURL, lastErrorCode, lastErrorMessage, lastSuccessAt sql.NullString
-		var feedURL string
-		var hidden int
-		var createdAt, updatedAt string
-		if err := rows.Scan(
-			&item.ID, &item.ProfileID, &item.FeedID, &folderID, &item.Position,
-			&item.Title, &iconURL, &feedURL, &siteURL, &item.UnreadCount,
-			&item.ViewMode, &item.RefreshPolicy, &item.RefreshIntervalMinutes,
-			&item.FailureCount, &lastErrorCode, &lastErrorMessage, &lastSuccessAt,
-			&hidden, &createdAt, &updatedAt,
-		); err != nil {
-			return nil, fmt.Errorf("scan subscription: %w", err)
-		}
-		item.FolderID = stringPointer(folderID)
-		item.IconURL = stringPointer(iconURL)
-		item.FeedURL = feedURL
-		item.SiteURL = stringPointer(siteURL)
-		item.LastErrorCode = stringPointer(lastErrorCode)
-		item.LastErrorMessage = stringPointer(lastErrorMessage)
-		item.LastSuccessAt = stringPointer(lastSuccessAt)
-		item.HideFromTimeline = hidden == 1
-		item.CreatedAt = parseTime(createdAt)
-		item.UpdatedAt = parseTime(updatedAt)
-		items = append(items, item)
-	}
-	return items, rows.Err()
-}
-
-func UpdateSubscription(ctx context.Context, db *sql.DB, profileID, feedID string, patch domain.SubscriptionPatch) (domain.Subscription, error) {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return domain.Subscription{}, fmt.Errorf("begin subscription update: %w", err)
-	}
-	defer tx.Rollback()
-
-	now := time.Now().UTC()
-	setFolder, setTitle := 0, 0
-	setRefreshPolicy := 0
-	if patch.SetFolderID {
-		setFolder = 1
-	}
-	if patch.SetTitleOverride {
-		setTitle = 1
-	}
-	if patch.RefreshPolicy != nil {
-		setRefreshPolicy = 1
-	}
-	result, err := tx.ExecContext(ctx, `
-		UPDATE subscriptions SET
-			folder_id = CASE WHEN ? = 1 THEN ? ELSE folder_id END,
-			title_override = CASE WHEN ? = 1 THEN ? ELSE title_override END,
-			view_mode = COALESCE(?, view_mode),
-			refresh_interval_minutes = COALESCE(?, refresh_interval_minutes),
-			refresh_policy = CASE WHEN ? = 1 THEN ?
-				WHEN ? IS NULL THEN refresh_policy
-				WHEN ? > 0 THEN 'fixed' ELSE 'inherit' END,
-			hide_from_timeline = COALESCE(?, hide_from_timeline),
-			position = COALESCE(?, position),
-			updated_at = ?
-		WHERE profile_id = ? AND feed_id = ? AND is_archived = 0`,
-		setFolder, nullable(patch.FolderID), setTitle, nullable(patch.TitleOverride),
-		nullable(patch.ViewMode), nullableInt(patch.RefreshIntervalMinutes), setRefreshPolicy, nullable(patch.RefreshPolicy), nullableInt(patch.RefreshIntervalMinutes), nullableInt(patch.RefreshIntervalMinutes),
-		nullableBool(patch.HideFromTimeline), nullableInt(patch.Position), formatTime(now), profileID, feedID,
-	)
-	if err != nil {
-		return domain.Subscription{}, fmt.Errorf("update subscription: %w", err)
-	}
-	affected, _ := result.RowsAffected()
-	if affected == 0 {
-		return domain.Subscription{}, ErrNotFound
-	}
-	if patch.RefreshPolicy != nil || patch.RefreshIntervalMinutes != nil {
-		if err := rescheduleFeed(ctx, tx, feedID, now); err != nil {
-			return domain.Subscription{}, err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return domain.Subscription{}, fmt.Errorf("commit subscription update: %w", err)
-	}
-
-	items, err := ListSubscriptions(ctx, db, profileID)
-	if err != nil {
-		return domain.Subscription{}, err
-	}
-	for _, item := range items {
-		if item.FeedID == feedID {
-			return item, nil
-		}
-	}
-	return domain.Subscription{}, ErrNotFound
-}
-
 const hasAutomaticSubscription = `EXISTS (
 	SELECT 1 FROM active_subscriptions s WHERE s.feed_id = feeds.id AND s.refresh_policy <> 'never'
 )`
@@ -466,16 +362,12 @@ func ListDueFeeds(ctx context.Context, db *sql.DB, limit int) ([]domain.Feed, er
 	return items, rows.Err()
 }
 
-type feedQueryer interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
-
 const (
 	defaultFeedRefreshInterval = 30 * time.Minute
 	neverFeedRefreshInterval   = 365 * 24 * time.Hour
 )
 
-func nextFeedCheck(ctx context.Context, queryer feedQueryer, feedID string, now time.Time) (time.Time, error) {
+func nextFeedCheck(ctx context.Context, queryer rowQueryer, feedID string, now time.Time) (time.Time, error) {
 	var total, neverCount, fixedMinutes sql.NullInt64
 	if err := queryer.QueryRowContext(ctx, `
 		SELECT COUNT(*),
@@ -509,146 +401,6 @@ func rescheduleFeed(ctx context.Context, queryer interface {
 		return fmt.Errorf("schedule feed refresh: %w", err)
 	}
 	return nil
-}
-
-func upsertEntries(ctx context.Context, tx *sql.Tx, profileID, feedID string, entries []domain.ParsedEntry, now time.Time) ([]string, error) {
-	inserted := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		entryID, exists, err := findEntryID(ctx, tx, feedID, entry)
-		if err != nil {
-			return nil, err
-		}
-		if exists {
-			// Skip the write/FTS churn when nothing meaningful changed; the
-			// content hash covers guid, canonical URL, title and body text.
-			var storedHash, storedPublished string
-			var storedAuthor, storedSummary sql.NullString
-			err := tx.QueryRowContext(ctx,
-				"SELECT content_hash, author, summary, published_at FROM entries WHERE id = ?", entryID).
-				Scan(&storedHash, &storedAuthor, &storedSummary, &storedPublished)
-			if err != nil {
-				return nil, fmt.Errorf("read stored entry: %w", err)
-			}
-			if storedHash == entry.ContentHash &&
-				nullStringEqual(storedAuthor, entry.Author) &&
-				nullStringEqual(storedSummary, entry.Summary) &&
-				storedPublished == formatTime(entry.PublishedAt) {
-				continue
-			}
-		}
-		if !exists {
-			// The same paper can arrive through several feeds (journal +
-			// aggregator); DOI identity wins over per-feed identity, so keep
-			// only the first copy.
-			if entry.DOI != nil && *entry.DOI != "" {
-				var existingDOIEntry string
-				lookupErr := tx.QueryRowContext(ctx, "SELECT id FROM entries WHERE doi = ? LIMIT 1", *entry.DOI).Scan(&existingDOIEntry)
-				if lookupErr == nil {
-					continue
-				}
-				if !errors.Is(lookupErr, sql.ErrNoRows) {
-					return nil, fmt.Errorf("check entry DOI: %w", lookupErr)
-				}
-			}
-			entryID = uuid.NewString()
-			_, err = tx.ExecContext(ctx, `
-				INSERT INTO entries (
-					id, feed_id, guid, canonical_url, title, author, summary,
-					published_at, discovered_at, content_hash, identity_hash, lead_image_url,
-					audio_url, video_url, language, doi, created_at, updated_at
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				entryID, feedID, nullable(entry.GUID), nullable(entry.CanonicalURL), entry.Title,
-				nullable(entry.Author), nullable(entry.Summary), formatTime(entry.PublishedAt), formatTime(now),
-				entry.ContentHash, nullable(&entry.IdentityHash), nullable(entry.LeadImageURL), nullable(entry.AudioURL), nullable(entry.VideoURL),
-				nullable(entry.Language), nullable(entry.DOI), formatTime(now), formatTime(now),
-			)
-			if err != nil {
-				return nil, fmt.Errorf("insert entry: %w", err)
-			}
-			_, err = tx.ExecContext(ctx, `
-				INSERT INTO entry_states (profile_id, entry_id, updated_at)
-                SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM active_subscriptions WHERE profile_id = ? AND feed_id = ?)`,
-				profileID, entryID, formatTime(now), profileID, feedID)
-			if err != nil {
-				return nil, fmt.Errorf("insert entry state: %w", err)
-			}
-			inserted = append(inserted, entryID)
-		} else {
-			_, err = tx.ExecContext(ctx, `
-				UPDATE entries SET guid = ?, canonical_url = ?, title = ?, author = ?, summary = ?,
-					published_at = ?, content_hash = ?, identity_hash = ?, lead_image_url = ?, audio_url = ?,
-					video_url = ?, language = ?, doi = ?, updated_at = ? WHERE id = ?`,
-				nullable(entry.GUID), nullable(entry.CanonicalURL), entry.Title, nullable(entry.Author), nullable(entry.Summary),
-				formatTime(entry.PublishedAt), entry.ContentHash, nullable(&entry.IdentityHash), nullable(entry.LeadImageURL), nullable(entry.AudioURL),
-				nullable(entry.VideoURL), nullable(entry.Language), nullable(entry.DOI), formatTime(now), entryID,
-			)
-			if err != nil {
-				return nil, fmt.Errorf("update entry: %w", err)
-			}
-		}
-
-		_, err = tx.ExecContext(ctx, `
-			INSERT INTO entry_contents (entry_id, source_html, sanitized_html, plain_text, updated_at)
-			VALUES (?, ?, ?, ?, ?)
-			ON CONFLICT(entry_id) DO UPDATE SET source_html = excluded.source_html,
-				sanitized_html = excluded.sanitized_html, plain_text = excluded.plain_text,
-				updated_at = excluded.updated_at`,
-			entryID, entry.SourceHTML, entry.SanitizedHTML, entry.PlainText, formatTime(now),
-		)
-		if err != nil {
-			return nil, fmt.Errorf("upsert entry content: %w", err)
-		}
-		_, err = tx.ExecContext(ctx, `
-			DELETE FROM entries_fts WHERE entry_id = ?`, entryID)
-		if err != nil {
-			return nil, fmt.Errorf("delete entry search row: %w", err)
-		}
-		_, err = tx.ExecContext(ctx, `
-			INSERT INTO entries_fts (entry_id, title, author, summary, plain_text)
-			VALUES (?, ?, ?, ?, ?)`,
-			entryID, entry.Title, valueOrEmpty(entry.Author), valueOrEmpty(entry.Summary), entry.PlainText,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("upsert entry search row: %w", err)
-		}
-	}
-	return inserted, nil
-}
-
-func nullStringEqual(stored sql.NullString, incoming *string) bool {
-	if incoming == nil {
-		return !stored.Valid
-	}
-	return stored.Valid && stored.String == *incoming
-}
-
-func findEntryID(ctx context.Context, tx *sql.Tx, feedID string, entry domain.ParsedEntry) (string, bool, error) {
-	var id string
-	err := tx.QueryRowContext(ctx, `
-		SELECT id FROM entries
-		WHERE feed_id = ? AND (
-			(? IS NOT NULL AND guid = ?) OR
-			(? IS NOT NULL AND canonical_url = ?) OR
-			content_hash = ? OR
-			(? IS NOT NULL AND identity_hash = ?)
-		)
-		ORDER BY CASE WHEN guid = ? THEN 0 WHEN canonical_url = ? THEN 1
-			WHEN identity_hash = ? THEN 2 ELSE 3 END
-		LIMIT 1`,
-		feedID,
-		nullable(entry.GUID), nullable(entry.GUID),
-		nullable(entry.CanonicalURL), nullable(entry.CanonicalURL),
-		entry.ContentHash,
-		nullable(&entry.IdentityHash), nullable(&entry.IdentityHash),
-		nullable(entry.GUID), nullable(entry.CanonicalURL), nullable(&entry.IdentityHash),
-	).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, fmt.Errorf("find existing entry: %w", err)
-	}
-	return id, true, nil
 }
 
 type scanner interface {

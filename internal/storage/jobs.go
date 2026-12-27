@@ -102,9 +102,18 @@ func ClaimNextJob(ctx context.Context, db *sql.DB) (*domain.Job, error) {
 	}
 	defer tx.Rollback()
 
+	// Crossref fetches are serialized. Keep the other workers available for
+	// non-journal feeds, sync, and interactive jobs during a batch refresh.
 	job, err := scanJob(tx.QueryRowContext(ctx, `
 		SELECT `+jobColumns+` FROM jobs
 		WHERE state = 'queued' AND scheduled_at <= ?
+          AND (kind <> 'feed.refresh'
+            OR json_extract(payload_json,'$.feed_id') NOT IN (
+                SELECT feed_id FROM journal_supplements WHERE provider='crossref')
+            OR NOT EXISTS (
+                SELECT 1 FROM jobs r JOIN journal_supplements j
+                  ON j.feed_id=json_extract(r.payload_json,'$.feed_id') AND j.provider='crossref'
+                WHERE r.state='running' AND r.kind='feed.refresh' LIMIT 1 OFFSET 1))
 		ORDER BY scheduled_at, created_at, id LIMIT 1`, formatTime(time.Now().UTC())))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

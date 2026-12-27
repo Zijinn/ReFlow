@@ -29,53 +29,14 @@ func subscriptionCommands() []Command {
 			Path:     "feed list",
 			Summary:  "list subscriptions: each feed record with its folder, display title, view mode and unread count attached",
 			Endpoint: "GET " + feedsPath + ", GET " + subscriptionsPath,
-			Handler: func(ctx context.Context, app *App, v *Values, args []string) error {
-				raw, err := app.client.Get(ctx, feedsPath, nil)
-				if err != nil {
-					return err
-				}
-				index, err := subscriptionIndex(ctx, app)
-				if err != nil {
-					return err
-				}
-				var page struct {
-					Items []json.RawMessage `json:"items"`
-				}
-				if err := json.Unmarshal(raw, &page); err != nil {
-					return &TransportError{Reason: "decode " + feedsPath + ": " + err.Error()}
-				}
-				items := make([]any, 0, len(page.Items))
-				for _, record := range page.Items {
-					row, err := feedRow(record)
-					if err != nil {
-						return err
-					}
-					row["subscription"] = index[idOf(row)]
-					items = append(items, row)
-				}
-				return app.Emit(map[string]any{"items": items})
-			},
+			Handler:  handleFeedList,
 		},
 		{
 			Path:     "feed get",
 			Summary:  "read one subscription: address, folder, display title, refresh policy, last fetch",
 			Args:     "<feed-id>",
 			Endpoint: "GET " + feedsPath + "/{feedID}, GET " + subscriptionsPath,
-			Handler: func(ctx context.Context, app *App, v *Values, args []string) error {
-				id, err := requireOneArg(args, "feed get")
-				if err != nil {
-					return err
-				}
-				raw, err := app.client.Get(ctx, feedsPath+"/"+url.PathEscape(id), nil)
-				if err != nil {
-					return err
-				}
-				view, err := feedView(ctx, app, raw)
-				if err != nil {
-					return err
-				}
-				return app.Emit(json.RawMessage(view))
-			},
+			Handler:  handleFeedGet,
 		},
 		{
 			Path:     "feed add",
@@ -86,52 +47,14 @@ func subscriptionCommands() []Command {
 				{Name: "folder", Kind: KindString, Description: "folder id to file the new subscription under"},
 				{Name: "title", Kind: KindString, Description: "name to show instead of the feed's own title"},
 			},
-			Handler: func(ctx context.Context, app *App, v *Values, args []string) error {
-				target, err := requireOneArg(args, "feed add")
-				if err != nil {
-					return err
-				}
-				// Both extras stay out of the body when unset: the handler reads an empty
-				// title_override as an override, which would blank the subscription's name.
-				body := map[string]any{"url": target}
-				if folder := v.String("folder"); folder != "" {
-					body["folder_id"] = folder
-				}
-				if title := v.String("title"); title != "" {
-					body["title_override"] = title
-				}
-				// The server fetches and parses the address before it answers, so this is the
-				// one subscription command that can outlast the default --timeout. The fetch
-				// may still land on the server after the CLI gives up, so a timeout here is
-				// worth checking with `feed list` rather than retrying blind.
-				raw, err := app.client.Call(ctx, "POST", feedsPath, nil, body)
-				if err != nil {
-					return err
-				}
-				view, err := feedView(ctx, app, raw)
-				if err != nil {
-					return err
-				}
-				return app.Emit(json.RawMessage(view))
-			},
+			Handler: handleFeedAdd,
 		},
 		{
 			Path:     "feed discover",
 			Summary:  "list the feed URLs one page publishes, for subscribing by a site's homepage",
 			Args:     "<page-url>",
 			Endpoint: "POST " + feedsPath + "/discover",
-			Handler: func(ctx context.Context, app *App, v *Values, args []string) error {
-				target, err := requireOneArg(args, "feed discover")
-				if err != nil {
-					return err
-				}
-				raw, err := app.client.Call(ctx, "POST", feedsPath+"/discover", nil,
-					map[string]any{"url": target})
-				if err != nil {
-					return err
-				}
-				return app.Emit(json.RawMessage(raw))
-			},
+			Handler:  handleFeedDiscover,
 		},
 		{
 			Path:     "feed set",
@@ -141,84 +64,27 @@ func subscriptionCommands() []Command {
 			Flags: []Flag{{Name: "set", Kind: KindStrings,
 				Description: "subscription field assignment, repeatable: --set 'folder_id=null' --set refresh_policy=never" +
 					" | fields: " + patchHint(feedFields)}},
-			Handler: func(ctx context.Context, app *App, v *Values, args []string) error {
-				id, err := requireOneArg(args, "feed set")
-				if err != nil {
-					return err
-				}
-				patch, err := buildPatch(feedFields, "feed", v.Strings("set"))
-				if err != nil {
-					return err
-				}
-				if len(patch) == 0 {
-					return usage("feed set needs at least one --set field=value")
-				}
-				// PATCH answers with the subscription row, whose `id` is the subscription's own.
-				// Reading the feed back keeps every RSS command answering in feed ids.
-				written, err := app.client.Call(ctx, "PATCH", feedsPath+"/"+url.PathEscape(id), nil, patch)
-				if err != nil {
-					return err
-				}
-				record, err := app.client.Get(ctx, feedsPath+"/"+url.PathEscape(id), nil)
-				if err != nil {
-					return err
-				}
-				row, err := feedRow(record)
-				if err != nil {
-					return err
-				}
-				row["subscription"] = json.RawMessage(written)
-				return app.Emit(row)
-			},
+			Handler: handleFeedSet,
 		},
 		{
 			Path:     "feed delete",
 			Summary:  "stop receiving this feed and keep its articles, saved states and notes; requires --yes",
 			Args:     "<feed-id>",
 			Endpoint: "DELETE " + feedsPath + "/{feedID}",
-			Handler: func(ctx context.Context, app *App, v *Values, args []string) error {
-				id, err := requireOneArg(args, "feed delete")
-				if err != nil {
-					return err
-				}
-				if err := app.Confirm("feed delete " + id); err != nil {
-					return err
-				}
-				if _, err := app.client.Call(ctx, "DELETE", feedsPath+"/"+url.PathEscape(id), nil, nil); err != nil {
-					return err
-				}
-				return app.Emit(map[string]any{"deleted": id})
-			},
+			Handler:  deleteHandler(feedsPath, "feed delete"),
 		},
 		{
 			Path:     "feed refresh",
 			Summary:  "queue a fetch for one feed, then read the job it returns",
 			Args:     "<feed-id>",
 			Endpoint: "POST " + feedsPath + "/{feedID}/refresh",
-			Handler: func(ctx context.Context, app *App, v *Values, args []string) error {
-				id, err := requireOneArg(args, "feed refresh")
-				if err != nil {
-					return err
-				}
-				raw, err := app.client.Call(ctx, "POST",
-					feedsPath+"/"+url.PathEscape(id)+"/refresh", nil, nil)
-				if err != nil {
-					return err
-				}
-				return app.Emit(json.RawMessage(raw))
-			},
+			Handler:  handleFeedRefresh,
 		},
 		{
 			Path:     "folder list",
 			Summary:  "list the folders subscriptions are filed into, with their ids",
 			Endpoint: "GET " + foldersPath,
-			Handler: func(ctx context.Context, app *App, v *Values, args []string) error {
-				raw, err := app.client.Get(ctx, foldersPath, nil)
-				if err != nil {
-					return err
-				}
-				return app.Emit(json.RawMessage(raw))
-			},
+			Handler:  handleFolderList,
 		},
 		{
 			Path:     "folder add",
@@ -226,23 +92,7 @@ func subscriptionCommands() []Command {
 			Args:     "<name>",
 			Endpoint: "POST " + foldersPath,
 			Flags:    []Flag{{Name: "parent", Kind: KindString, Description: "parent folder id; empty makes a top-level folder"}},
-			Handler: func(ctx context.Context, app *App, v *Values, args []string) error {
-				name, err := requireOneArg(args, "folder add")
-				if err != nil {
-					return err
-				}
-				// The endpoint is an ensure, not an insert, so re-running this for the same
-				// name returns the same id: an agent can make a folder part of a script.
-				body := map[string]any{"name": name}
-				if parent := v.String("parent"); parent != "" {
-					body["parent_id"] = parent
-				}
-				raw, err := app.client.Call(ctx, "POST", foldersPath, nil, body)
-				if err != nil {
-					return err
-				}
-				return app.Emit(json.RawMessage(raw))
-			},
+			Handler:  handleFolderAdd,
 		},
 		{
 			Path:     "folder set",
@@ -259,19 +109,7 @@ func subscriptionCommands() []Command {
 			Summary:  "delete a folder; the subscriptions inside it stay and become unfiled, gated behind --yes",
 			Args:     "<folder-id>",
 			Endpoint: "DELETE " + foldersPath + "/{folderID}",
-			Handler: func(ctx context.Context, app *App, v *Values, args []string) error {
-				id, err := requireOneArg(args, "folder delete")
-				if err != nil {
-					return err
-				}
-				if err := app.Confirm("folder delete " + id); err != nil {
-					return err
-				}
-				if _, err := app.client.Call(ctx, "DELETE", foldersPath+"/"+url.PathEscape(id), nil, nil); err != nil {
-					return err
-				}
-				return app.Emit(map[string]any{"deleted": id})
-			},
+			Handler:  deleteHandler(foldersPath, "folder delete"),
 		},
 		{
 			Path:     "opml import",
@@ -279,53 +117,228 @@ func subscriptionCommands() []Command {
 			Endpoint: "POST " + opmlImportPath,
 			Flags: []Flag{{Name: "file", Kind: KindString, Required: true,
 				Description: "path to the .opml document, or `-` to read it from stdin"}},
-			Handler: func(ctx context.Context, app *App, v *Values, args []string) error {
-				if len(args) > 0 {
-					return usage("opml import takes no positional argument, got %q", args[0])
-				}
-				document, err := readDocument(v.String("file"))
-				if err != nil {
-					return err
-				}
-				// The document goes as its own body, not wrapped in JSON: the server parses the
-				// bytes it is handed and the size limit for an import is its own, so a real
-				// export from another reader stays within it.
-				raw, err := app.client.SendDocument(ctx, "POST", opmlImportPath, nil, document, "text/xml; charset=utf-8")
-				if err != nil {
-					return err
-				}
-				return app.Emit(json.RawMessage(raw))
-			},
+			Handler: handleOpmlImport,
 		},
 		{
 			Path:     "opml export",
 			Summary:  "write the subscription list as an OPML document",
 			Endpoint: "GET " + opmlExportPath,
 			Flags:    []Flag{{Name: "out", Kind: KindString, Description: "file to write; without it the document comes back inside the JSON envelope"}},
-			Handler: func(ctx context.Context, app *App, v *Values, args []string) error {
-				if len(args) > 0 {
-					return usage("opml export takes no positional argument, got %q", args[0])
-				}
-				document, err := app.client.ReceiveDocument(ctx, opmlExportPath, nil)
-				if err != nil {
-					return err
-				}
-				if len(strings.TrimSpace(string(document))) == 0 {
-					return &TransportError{Reason: "GET " + opmlExportPath + " returned an empty document"}
-				}
-				target := v.String("out")
-				if target == "" {
-					// Inline keeps the command usable without touching the disk; a caller that
-					// wants a file passes --out rather than unwrapping this by hand.
-					return app.Emit(map[string]any{"document": string(document)})
-				}
-				if err := os.WriteFile(target, document, 0o644); err != nil {
-					return usage("write %s: %v", target, err)
-				}
-				return app.Emit(map[string]any{"path": target, "bytes": len(document)})
-			},
+			Handler:  handleOpmlExport,
 		},
 	}
+}
+
+// Confirm deletes before either endpoint is called.
+func deleteHandler(path, what string) func(context.Context, *App, *Values, []string) error {
+	return func(ctx context.Context, app *App, _ *Values, args []string) error {
+		id, err := requireOneArg(args, what)
+		if err != nil {
+			return err
+		}
+		if err := app.Confirm(what + " " + id); err != nil {
+			return err
+		}
+		if _, err := app.client.Call(ctx, "DELETE", path+"/"+url.PathEscape(id), nil, nil); err != nil {
+			return err
+		}
+		return app.Emit(map[string]any{"deleted": id})
+	}
+}
+
+func handleFeedList(ctx context.Context, app *App, v *Values, args []string) error {
+	raw, err := app.client.Get(ctx, feedsPath, nil)
+	if err != nil {
+		return err
+	}
+	index, err := subscriptionIndex(ctx, app)
+	if err != nil {
+		return err
+	}
+	var page struct {
+		Items []json.RawMessage `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &page); err != nil {
+		return &TransportError{Reason: "decode " + feedsPath + ": " + err.Error()}
+	}
+	items := make([]any, 0, len(page.Items))
+	for _, record := range page.Items {
+		row, err := feedRow(record)
+		if err != nil {
+			return err
+		}
+		row["subscription"] = index[idOf(row)]
+		items = append(items, row)
+	}
+	return app.Emit(map[string]any{"items": items})
+}
+
+func handleFeedGet(ctx context.Context, app *App, v *Values, args []string) error {
+	id, err := requireOneArg(args, "feed get")
+	if err != nil {
+		return err
+	}
+	raw, err := app.client.Get(ctx, feedsPath+"/"+url.PathEscape(id), nil)
+	if err != nil {
+		return err
+	}
+	view, err := feedView(ctx, app, raw)
+	if err != nil {
+		return err
+	}
+	return app.Emit(json.RawMessage(view))
+}
+
+func handleFeedAdd(ctx context.Context, app *App, v *Values, args []string) error {
+	target, err := requireOneArg(args, "feed add")
+	if err != nil {
+		return err
+	}
+	// Both extras stay out of the body when unset: the handler reads an empty
+	// title_override as an override, which would blank the subscription's name.
+	body := map[string]any{"url": target}
+	if folder := v.String("folder"); folder != "" {
+		body["folder_id"] = folder
+	}
+	if title := v.String("title"); title != "" {
+		body["title_override"] = title
+	}
+	// The server fetches and parses the address before it answers, so this is the
+	// one subscription command that can outlast the default --timeout. The fetch
+	// may still land on the server after the CLI gives up, so a timeout here is
+	// worth checking with `feed list` rather than retrying blind.
+	raw, err := app.client.Call(ctx, "POST", feedsPath, nil, body)
+	if err != nil {
+		return err
+	}
+	view, err := feedView(ctx, app, raw)
+	if err != nil {
+		return err
+	}
+	return app.Emit(json.RawMessage(view))
+}
+
+func handleFeedDiscover(ctx context.Context, app *App, v *Values, args []string) error {
+	target, err := requireOneArg(args, "feed discover")
+	if err != nil {
+		return err
+	}
+	raw, err := app.client.Call(ctx, "POST", feedsPath+"/discover", nil,
+		map[string]any{"url": target})
+	if err != nil {
+		return err
+	}
+	return app.Emit(json.RawMessage(raw))
+}
+
+func handleFeedSet(ctx context.Context, app *App, v *Values, args []string) error {
+	id, err := requireOneArg(args, "feed set")
+	if err != nil {
+		return err
+	}
+	patch, err := buildPatch(feedFields, "feed", v.Strings("set"))
+	if err != nil {
+		return err
+	}
+	if len(patch) == 0 {
+		return usage("feed set needs at least one --set field=value")
+	}
+	// PATCH answers with the subscription row, whose `id` is the subscription's own.
+	// Reading the feed back keeps every RSS command answering in feed ids.
+	written, err := app.client.Call(ctx, "PATCH", feedsPath+"/"+url.PathEscape(id), nil, patch)
+	if err != nil {
+		return err
+	}
+	record, err := app.client.Get(ctx, feedsPath+"/"+url.PathEscape(id), nil)
+	if err != nil {
+		return err
+	}
+	row, err := feedRow(record)
+	if err != nil {
+		return err
+	}
+	row["subscription"] = json.RawMessage(written)
+	return app.Emit(row)
+}
+
+func handleFeedRefresh(ctx context.Context, app *App, v *Values, args []string) error {
+	id, err := requireOneArg(args, "feed refresh")
+	if err != nil {
+		return err
+	}
+	raw, err := app.client.Call(ctx, "POST",
+		feedsPath+"/"+url.PathEscape(id)+"/refresh", nil, nil)
+	if err != nil {
+		return err
+	}
+	return app.Emit(json.RawMessage(raw))
+}
+
+func handleFolderList(ctx context.Context, app *App, v *Values, args []string) error {
+	raw, err := app.client.Get(ctx, foldersPath, nil)
+	if err != nil {
+		return err
+	}
+	return app.Emit(json.RawMessage(raw))
+}
+
+func handleFolderAdd(ctx context.Context, app *App, v *Values, args []string) error {
+	name, err := requireOneArg(args, "folder add")
+	if err != nil {
+		return err
+	}
+	// The endpoint is an ensure, not an insert, so re-running this for the same
+	// name returns the same id: an agent can make a folder part of a script.
+	body := map[string]any{"name": name}
+	if parent := v.String("parent"); parent != "" {
+		body["parent_id"] = parent
+	}
+	raw, err := app.client.Call(ctx, "POST", foldersPath, nil, body)
+	if err != nil {
+		return err
+	}
+	return app.Emit(json.RawMessage(raw))
+}
+
+func handleOpmlImport(ctx context.Context, app *App, v *Values, args []string) error {
+	if len(args) > 0 {
+		return usage("opml import takes no positional argument, got %q", args[0])
+	}
+	document, err := readDocument(v.String("file"))
+	if err != nil {
+		return err
+	}
+	// The document goes as its own body, not wrapped in JSON: the server parses the
+	// bytes it is handed and the size limit for an import is its own, so a real
+	// export from another reader stays within it.
+	raw, err := app.client.SendDocument(ctx, "POST", opmlImportPath, nil, document, "text/xml; charset=utf-8")
+	if err != nil {
+		return err
+	}
+	return app.Emit(json.RawMessage(raw))
+}
+
+func handleOpmlExport(ctx context.Context, app *App, v *Values, args []string) error {
+	if len(args) > 0 {
+		return usage("opml export takes no positional argument, got %q", args[0])
+	}
+	document, err := app.client.ReceiveDocument(ctx, opmlExportPath, nil)
+	if err != nil {
+		return err
+	}
+	if len(strings.TrimSpace(string(document))) == 0 {
+		return &TransportError{Reason: "GET " + opmlExportPath + " returned an empty document"}
+	}
+	target := v.String("out")
+	if target == "" {
+		// Inline keeps the command usable without touching the disk; a caller that
+		// wants a file passes --out rather than unwrapping this by hand.
+		return app.Emit(map[string]any{"document": string(document)})
+	}
+	if err := os.WriteFile(target, document, 0o644); err != nil {
+		return usage("write %s: %v", target, err)
+	}
+	return app.Emit(map[string]any{"path": target, "bytes": len(document)})
 }
 
 // patchHandler is the `<group> set <id>` shape every PATCH endpoint in the CLI

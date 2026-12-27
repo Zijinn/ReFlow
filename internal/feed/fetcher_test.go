@@ -76,3 +76,35 @@ func TestDiscovererFindsAlternateFeeds(t *testing.T) {
 		t.Fatalf("unexpected candidates: %+v, %v", candidates, err)
 	}
 }
+
+func TestDecodeStructuredUTF8AfterLongASCIIHeader(t *testing.T) {
+	for _, kind := range []string{"application/xml", "application/rss+xml", "application/atom+xml", "application/json", "application/feed+json", "text/xml"} {
+		body := strings.Repeat(" ", 1200) + "研究 — Tâtonnement"
+		got, err := decodeBody([]byte(body), kind)
+		if err != nil || string(got) != body {
+			t.Errorf("%s: UTF-8 changed, %v", kind, err)
+		}
+	}
+	got, err := decodeBody([]byte{0xc9}, "application/rss+xml; charset=windows-1252")
+	if err != nil || string(got) != "É" {
+		t.Errorf("declared encoding: %q %v", got, err)
+	}
+}
+
+func TestLookupFailureIsNotPolicyDenial(t *testing.T) {
+	for _, tc := range []struct {
+		cause error
+		code  string
+		retry bool
+	}{
+		{ErrBlockedAddress, "blocked_address", false},
+		{ErrInvalidURL, "invalid_url", false},
+		{context.DeadlineExceeded, "timeout", true},
+		{errors.New("resolve journal.example: no such host"), "network_error", true},
+	} {
+		got := validationError(tc.cause)
+		if got.Code != tc.code || got.Temporary != tc.retry || !errors.Is(got, tc.cause) {
+			t.Fatalf("validation failure: %+v", got)
+		}
+	}
+}

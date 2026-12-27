@@ -1,0 +1,283 @@
+/* ReFlow reference layout: quiet navigation, one primary workspace, immersive reading. */
+.app-shell {
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  background: var(--canvas);
+}
+.workspace {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  grid-template-rows: 60px minmax(0, 1fr);
+  overflow: hidden;
+}
+.workspace-body {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+}
+.workspace-header {
+  position: relative;
+  z-index: calc(var(--z-overlay) + 5);
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(280px, 420px) minmax(210px, 1fr);
+  height: 60px;
+  align-items: center;
+  gap: var(--space-9);
+  padding: max(var(--space-4), env(safe-area-inset-top)) max(var(--space-10), env(safe-area-inset-right)) var(--space-4) var(--space-10);
+  background: var(--glass-toolbar);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 62%, transparent);
+  backdrop-filter: blur(26px) saturate(1.6);
+  -webkit-backdrop-filter: blur(26px) saturate(1.6);
+}
+.workspace-breadcrumb {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-4);
+  overflow: hidden;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.workspace-breadcrumb span,
+.workspace-breadcrumb i {
+  color: var(--text-tertiary);
+  font-style: normal;
+}
+.workspace-breadcrumb strong {
+  overflow: hidden;
+  font-weight: var(--fw-semibold);
+  text-overflow: ellipsis;
+}
+.workspace-search {
+  display: grid;
+  width: 100%;
+  height: 32px;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+  padding: 0 var(--space-5);
+  color: var(--text-tertiary);
+  background: color-mix(in srgb, var(--glass-panel) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--glass-border) 74%, var(--border));
+  border-radius: var(--radius-control);
+}
+.workspace-search:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
+}
+.workspace-search svg {
+  width: 15px;
+  height: 15px;
+}
+.workspace-search input {
+  min-width: 0;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  outline: 0;
+}
+.workspace-search input::placeholder {
+  color: var(--text-tertiary);
+}
+.workspace-search kbd {
+  font-family: inherit;
+  font-size: var(--text-2xs);
+  color: var(--text-tertiary);
+}
+.workspace-actions {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.workspace-add {
+  margin-left: var(--space-3);
+}
+
+.sidebar__header,
+.workspace-header {
+  app-region: drag;
+  -webkit-app-region: drag;
+  --wails-draggable: drag;
+  user-select: none;
+}
+.workspace-search,
+.workspace-actions {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+  --wails-draggable: no-drag;
+  user-select: auto;
+}
+/* 隐藏标题栏后红绿灯占住 y 2–13.5、x 12–62.5，而字标顶边在 13.5——零间距。
+   这里只让字标下沉（红绿灯下方 18px），不给它加左内缩：字标、视图卡、分段器
+   共用同一条左边线，往右挪 76px 会把整列的对齐关系拆掉。 */
+:root[data-desktop="macos"] .sidebar__header {
+  min-height: 58px;
+  align-items: flex-end;
+  padding: var(--space-9) var(--space-4) 0;
+}
+:root[data-desktop="windows"] .workspace-header {
+  grid-template-columns: minmax(110px, 0.7fr) minmax(220px, 380px) minmax(310px, 1fr);
+  gap: var(--space-6);
+  padding-right: var(--space-3);
+}
+
+.window-controls {
+  display: flex;
+  height: 34px;
+  align-items: center;
+  gap: var(--space-1);
+  padding-left: var(--space-4);
+  margin-left: var(--space-2);
+  border-left: 1px solid var(--border);
+}
+.window-control {
+  display: grid;
+  width: 38px;
+  height: 32px;
+  padding: 0;
+  place-items: center;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: default;
+  transition:
+    color var(--dur-fast) var(--ease),
+    background var(--dur-fast) var(--ease);
+}
+.window-control:hover {
+  color: var(--text);
+  background: var(--surface-muted);
+}
+.window-control svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.8;
+}
+.window-control--minimise {
+  app-region: minimize;
+  --wails-non-client-region: minimize;
+}
+.window-control--maximise {
+  app-region: maximize;
+  --wails-non-client-region: maximize;
+}
+.window-control--close {
+  app-region: close;
+  --wails-non-client-region: close;
+}
+.window-control--close:hover {
+  color: #fff;
+  background: #c63c43;
+}
+.window-control:active:not(:disabled) {
+  transform: none;
+}
+
+.sidebar {
+  padding: max(var(--space-9), env(safe-area-inset-top)) var(--space-5) var(--space-6) max(var(--space-5), env(safe-area-inset-left));
+  background: var(--glass-sidebar);
+  border-right-color: color-mix(in srgb, var(--border) 68%, transparent);
+  box-shadow: inset -1px 0 var(--glass-border);
+  backdrop-filter: blur(30px) saturate(1.55);
+  -webkit-backdrop-filter: blur(30px) saturate(1.55);
+}
+.sidebar__header {
+  padding: 0 var(--space-5);
+}
+.brand__mark {
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+.nav-list {
+  gap: var(--space-1);
+}
+.nav-item,
+.folder-row,
+.feed-row {
+  margin: 0;
+  color: var(--text-secondary);
+  border-radius: var(--radius-xs);
+}
+.nav-item--active,
+.folder-row--active,
+.feed-row--active {
+  box-shadow: none;
+}
+.subscription-section {
+  margin-top: var(--space-10);
+}
+.section-heading {
+  padding: 0 var(--space-2) var(--space-3) var(--space-5);
+}
+.section-heading h2,
+.library-group h3,
+.feed-list h3 {
+  color: var(--text-tertiary);
+  font-size: var(--text-2xs);
+  font-weight: var(--fw-semibold);
+  text-transform: none;
+}
+.feed-list {
+  gap: var(--space-1);
+  padding-top: var(--space-4);
+  margin-top: var(--space-4);
+}
+.feed-list h3 {
+  padding: var(--space-2) var(--space-5) var(--space-3);
+  margin: 0;
+}
+.sidebar-add {
+  width: 100%;
+  justify-content: flex-start;
+  margin-top: var(--space-5);
+  font-size: var(--text-sm);
+}
+.sidebar-add kbd {
+  margin-left: auto;
+  font-family: inherit;
+  font-size: var(--text-3xs);
+  color: var(--text-tertiary);
+}
+.sidebar__footer {
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: var(--space-5);
+  padding: var(--space-6) var(--space-3) 0;
+  margin-top: var(--space-5);
+}
+.sidebar-profile-mark {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+}
+.server-state {
+  grid-template-columns: 10px minmax(0, 1fr);
+  align-content: center;
+  gap: var(--space-1) var(--space-3);
+}
+.server-state strong {
+  grid-column: 1 / -1;
+  color: var(--text);
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+}
+.server-state__indicator {
+  align-self: center;
+}
+.server-state .spin {
+  width: 10px;
+  height: 10px;
+}
+
+.pane-divider--timeline {
+  display: none;
+}

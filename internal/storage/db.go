@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
-	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -38,7 +37,11 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	}
 	db.SetMaxOpenConns(8)
 	db.SetMaxIdleConns(4)
-	db.SetConnMaxLifetime(5 * time.Minute)
+	// This is an embedded database, not a remote connection pool. Expiring
+	// all startup connections together can close the last WAL handle and
+	// force a checkpoint under an exclusive lock during normal reading.
+	// Keep bounded idle handles until db.Close or explicit invalidation.
+	db.SetConnMaxLifetime(0)
 
 	if err := db.PingContext(ctx); err != nil {
 		db.Close()
@@ -60,4 +63,15 @@ func Ready(ctx context.Context, db *sql.DB) error {
 		return fmt.Errorf("unexpected readiness result %d", result)
 	}
 	return nil
+}
+
+type rowQueryer interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func sqlPlaceholders(count int) string {
+	if count <= 0 {
+		return ""
+	}
+	return strings.TrimSuffix(strings.Repeat("?, ", count), ", ")
 }

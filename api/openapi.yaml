@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: ReFlow API
-  version: 2.8.0
+  version: 2.9.0
   description: Versioned API shared by ReFlow desktop, PWA, and future mobile clients.
   license:
     name: GPL-3.0-only
@@ -2931,6 +2931,9 @@ components:
     UpdateFeedRequest:
       type: object
       properties:
+        supplement_enabled:
+          type: boolean
+          description: Local opt-in for a verified journal supplement. The primary URL stays unchanged.
         folder_id:
           type: [string, "null"]
           format: uuid
@@ -2953,6 +2956,41 @@ components:
       type: object
       required: [id, feed_id, title, feed_url, view_mode, hide_from_timeline]
       properties:
+        primary_published_at:
+          type: [string, "null"]
+          format: date-time
+          description: Newest stored date excluding supplemental articles.
+        latest_published_at:
+          type: [string, "null"]
+          format: date-time
+          description: Newest stored article date across all sources for this subscription.
+        next_check_at:
+          type: [string, "null"]
+          format: date-time
+        supplement:
+          type: object
+          required: [provider, enabled, active]
+          properties:
+            existing_feed_id:
+              type: string
+              format: uuid
+              description: An existing visible subscription already covers the alternative source.
+            provider:
+              type: string
+              enum: [crossref, wiley, qiushi]
+            enabled:
+              type: boolean
+            active:
+              type: boolean
+              description: The primary feed most recently required supplementation.
+            last_checked_at:
+              type: [string, "null"]
+              format: date-time
+            last_success_at:
+              type: [string, "null"]
+              format: date-time
+            last_error:
+              type: [string, "null"]
         id:
           type: string
           format: uuid
@@ -3030,6 +3068,9 @@ components:
           format: uuid
         feed_title:
           type: string
+        guid:
+          type: string
+          description: Optional feed identifier. Locally supplemented items use a reflow-supplement prefix.
         title:
           type: string
         author:

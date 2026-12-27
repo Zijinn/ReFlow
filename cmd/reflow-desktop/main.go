@@ -12,7 +12,6 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/Zijinn/ReFlow/internal/config"
 	"github.com/Zijinn/ReFlow/internal/httpapi"
 	"github.com/Zijinn/ReFlow/internal/secretbox"
 	"github.com/Zijinn/ReFlow/internal/storage"
@@ -20,7 +19,7 @@ import (
 )
 
 func main() {
-	cfg, err := config.Load()
+	cfg, err := desktopConfig()
 	if err != nil {
 		slog.Error("load configuration", "error", err)
 		os.Exit(1)
@@ -87,7 +86,7 @@ func main() {
 	}()
 	logger.Info("API listener starting", "address", cfg.Address, "lan_mode", cfg.LANMode)
 	app := application.New(application.Options{
-		Name:        "ReFlow",
+		Name:        desktopName,
 		Description: "A private reading home for the open web",
 		LogLevel:    slog.LevelError,
 		Assets: application.AssetOptions{
@@ -100,7 +99,7 @@ func main() {
 			if runtime.GOOS == "linux" {
 				return nil
 			}
-			return &application.SingleInstanceOptions{UniqueID: "app.reflow.reader"}
+			return &application.SingleInstanceOptions{UniqueID: desktopBundleID}
 		}(),
 	})
 
@@ -112,7 +111,7 @@ func main() {
 	}
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "reflow-main-window",
-		Title:            "ReFlow",
+		Title:            desktopName,
 		Width:            windowWidth,
 		Height:           windowHeight,
 		MinWidth:         minWindowWidth,

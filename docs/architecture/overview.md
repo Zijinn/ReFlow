@@ -71,7 +71,15 @@ schedule/manual request
 
 Feed errors are classified as temporary, permanent, authentication, rate-limit, parse, or policy errors. Retry behavior depends on the class.
 
-RSS is pull-based by default: the scheduler polls due feeds every minute, while each feed defaults to a 30-minute next check. A subscription can select a fixed interval or disable automatic refresh; a manual refresh always queues an immediate conditional request. ETag and Last-Modified validators avoid downloading unchanged bodies, and failures use exponential backoff. Push delivery such as WebSub can be added later for providers that advertise it, but it cannot be assumed for arbitrary RSSHub routes.
+RSS is pull-based by default: the scheduler polls due feeds every minute, while each feed defaults to a 30-minute next check. A subscription can select a fixed interval or disable automatic refresh; a manual refresh always queues an immediate conditional request. ETag and Last-Modified validators avoid downloading unchanged bodies, and failures delay the next check by min(360, 5 × consecutive failures²) minutes. Push delivery such as WebSub can be added later for providers that advertise it, but it cannot be assumed for arbitrary RSSHub routes.
+
+For a small set of validated journal addresses, an installation can opt in to
+an alternate source. Supplementary records use the same identity and FTS flow,
+with insert-only writes. Crossref requests are serialized and the scheduler
+limits concurrent refreshes of Crossref-enabled feeds to two. The initial
+source keeps its URL, validators and failure state. See
+[the reader engineering notes](../reader-architecture.zh-CN.md) for the supported
+addresses, fallback conditions and migration boundaries.
 
 ## API rules
 

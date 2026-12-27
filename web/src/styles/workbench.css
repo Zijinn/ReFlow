@@ -1,0 +1,746 @@
+/* ------------------------------------------------------------------ */
+/* Research workspace                                                 */
+/* ------------------------------------------------------------------ */
+
+.app-view-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  padding: 0 var(--space-6) var(--space-5);
+}
+.app-view-switch__item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+.app-view-switch__item:hover {
+  background-color: var(--fill-hover);
+  color: var(--text);
+}
+/* 与侧栏其余控件同一套语言：按压只上灰蒙，不缩放——两张并排的卡挤一下，
+   读起来像整块侧栏在抖。 */
+.app-view-switch__item:active:not(:disabled) {
+  transform: none;
+  background-color: var(--fill-pressed);
+}
+.app-view-switch__item--active {
+  background-color: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+.app-view-switch__item--active:hover {
+  background-color: var(--accent-soft);
+  background-image: linear-gradient(var(--fill-hover), var(--fill-hover));
+  color: var(--accent-strong);
+}
+.app-view-switch__item--active:active:not(:disabled) {
+  background-color: var(--accent-soft);
+  background-image: linear-gradient(var(--fill-pressed), var(--fill-pressed));
+  color: var(--accent-strong);
+}
+
+.wb-shell {
+  /* .workspace is a 60px + 1fr grid for the reader header/body; the workbench
+     replaces both rows, so it must span the whole grid instead of landing in
+     the fixed 60px header row. */
+  grid-row: 1 / -1;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.workspace > .reader--placeholder {
+  grid-row: 1 / -1;
+}
+/* 结构骨架：几何、材质、配色统一由下面的 “Apple 设计感刷新” 与
+   “工作台去灰阶” 两段负责，这里只留必须存在的布局属性。 */
+.wb-nav {
+  overflow-x: auto;
+}
+.wb-nav-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  border: 0;
+  background: transparent;
+  white-space: nowrap;
+}
+.wb-main {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  /* 顶端内距刻意留给 .wb-nav 的 margin-top，而不是写在这里：滚动容器自己的
+     padding-top 会把 sticky 的停靠线推到 padding-top 处（实测：去掉它，导航条
+     从 y=28 变成 y=0），于是滚到底时总有一条行被切在那 28px 的缝里露在吸顶层
+     上面——正是"菜单栏重复了一次"的观感。margin 不参与这条停靠线的计算。 */
+  padding: 0 var(--space-13) var(--space-15);
+}
+/* Match the workbench to the navigation while keeping the reader's own font preference. */
+.wb-shell .wb-main[data-wb-tab] {
+  --font-reader-serif: var(--font-ui);
+  --overview-serif: var(--font-ui);
+  --desk-mono: var(--font-ui);
+}
+.wb-shell .wb-main[data-wb-tab="dashboard"] :is(.wb-header h1, .wb-daily__heading h2, .wb-record h2) {
+  font-weight: var(--fw-medium);
+}
+.wb-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-9);
+  margin-bottom: var(--space-11);
+}
+/* 标题层级：eyebrow（小标签）→ 大标题 → 说明。中文一律不加 uppercase，
+   字距只在拉丁标题上收紧；数值全部走 --text/--fw 标尺。 */
+.wb-eyebrow {
+  color: var(--accent-strong);
+  font-size: var(--text-sm);
+  font-weight: var(--fw-semibold);
+  letter-spacing: var(--tracking-label);
+}
+.wb-header h1 {
+  margin: var(--space-2) 0 var(--space-2);
+  font-size: clamp(var(--text-3xl), 3vw, var(--text-4xl));
+  font-weight: var(--fw-bold);
+  line-height: var(--leading-display);
+}
+/* 页面大标题是界面文案，所以语言门走界面 locale（documentElement.lang 由 AppShell
+   跟着 locale 设置）：英文界面下这些字本来就是拉丁字母，该吃负字距；中文界面下
+   :lang(en) 不命中，中文标题保持零字距。文章标题不能用这条——那是外部内容，中文
+   期刊的标题在英文界面下仍是中文，所以它按自己的文字判定（ReaderPane 的 textLang）。 */
+.wb-header h1:lang(en) {
+  letter-spacing: var(--tracking-display);
+}
+.wb-header p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+  line-height: var(--leading-ui);
+  max-width: 62ch;
+}
+/* 抬头指标：不做三个小盒子，用鬓发线分隔的一行数字，
+   和右侧大标题同轴，减少“框中框”的割裂感。 */
+.wb-status-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-7);
+}
+.wb-status-item {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: 0 var(--space-7);
+  border-left: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+.wb-status-item:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+/* 两端对称归零。:first-child 早就把左内距去了，让计数条从头部左轴起排；末项却还留着
+   14px 右内距，于是整条数字"在 1226 就停住"，而它正下方的面板/表格右缘在 1240——
+   同一根轴上差了 14px。分隔线本身画在每项的左边缘，去掉末项右内距不影响任何两条线之间的距离。 */
+.wb-status-item:last-child {
+  padding-right: 0;
+}
+.wb-status-item strong {
+  font-size: var(--text-2xl);
+  font-weight: var(--fw-bold);
+  line-height: var(--leading-metric);
+  /* 按字号分档，不按"是不是数字"分档：这行是 21px，吃 title；
+     26px 的 .wb-stat-number 继续吃 metric。原来两处同写 metric，实测落出的绝对间距
+     是 -0.315px 与 -0.39px——em 档相同并不等于视觉间距相同，字号一档之差就差了 24%。
+     纯数字不受语言影响，所以这一条不需要 :lang() 分支（同 9606 那颗计数）。 */
+  letter-spacing: var(--tracking-title);
+  font-variant-numeric: tabular-nums;
+}
+.wb-status-item span {
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+}
+
+.wb-muted {
+  color: var(--text-tertiary);
+}
+
+/* toolbar */
+.wb-toolbar {
+  display: flex;
+  gap: var(--space-5);
+  align-items: center;
+  margin-bottom: var(--space-9);
+  flex-wrap: wrap;
+}
+.wb-search {
+  flex: 1;
+  min-width: 200px;
+  padding: var(--space-5) var(--space-7);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+/* 带上只允许一种高度：高度由 --wb-band-h 决定、padding-block 归零。
+   原来这两件事写在 .wb-toolbar .wb-btn 上，基条还是 min-height:34 ＋ padding 10/14，
+   于是不在工具栏里的次级动词按钮（日历导航行的"今天"）实测 37.6 ＋ 胶囊圆角，
+   和同屏工具栏里的 38 ＋ 10px 圆角并排就是两种外形。
+   表内按钮走 --wb-field-h（更矮一档，见下面 .wb-table .wb-btn）。 */
+.wb-btn {
+  display: inline-flex;
+  min-height: var(--wb-band-h);
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  padding: 0 var(--space-7);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+  font-size: var(--text-base);
+  line-height: var(--leading-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wb-btn:focus-visible {
+  outline: 0;
+  border-color: transparent;
+}
+.wb-btn:hover {
+  background-color: var(--fill-hover);
+}
+/* 描边按钮的按压也用透明灰蒙而不是缩放：工作台工具条是毛玻璃，实心
+   --surface-muted 压在玻璃上是一块不吸光的死斑；缩放又会让工具条横移。 */
+.wb-btn:active:not(:disabled) {
+  transform: none;
+  background-color: var(--fill-pressed);
+}
+.wb-btn:disabled {
+  opacity: 0.5;
+}
+.wb-btn--primary {
+  color: var(--accent-solid-ink);
+}
+/* 删除按钮的危险色反馈写在下面的 .wb-icon-btn--danger:hover/:active 里，
+   且都带 :not(:disabled)——这里曾有一条 :hover 直接把字色/描边涂成危险色，
+   禁用行的按钮也会跟着亮红。 */
+.wb-icon-btn {
+  border: 1px solid var(--border);
+  background: transparent;
+  width: var(--wb-icon-h);
+  height: var(--wb-icon-h);
+  line-height: var(--leading-solid);
+}
+
+/* cards */
+.wb-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+}
+.wb-card {
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  padding: var(--space-9) var(--space-9);
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--shadow-panel);
+}
+.wb-card--drop-top {
+  box-shadow: inset 0 3px 0 var(--accent);
+}
+.wb-card--drop-bottom {
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+.wb-card--compact {
+  gap: var(--space-4);
+}
+.wb-card-eyebrow {
+  color: var(--text-tertiary);
+}
+.wb-card-title {
+  font-weight: var(--fw-semibold);
+  margin-top: var(--space-2);
+}
+.wb-card-line {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-5);
+}
+.wb-card-line strong {
+  text-align: right;
+}
+.wb-path-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--text-sm);
+}
+.wb-path-text {
+  flex: 1;
+  word-break: break-all;
+}
+.wb-flow-btn {
+  align-self: flex-start;
+}
+.wb-empty {
+  text-align: center;
+  color: var(--text-tertiary);
+  grid-column: 1 / -1;
+}
+
+/* inline editing */
+.wb-editable {
+  cursor: text;
+}
+.wb-inline-input {
+  width: 100%;
+  border: 1px solid var(--accent);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+/* chips */
+.wb-chip-editor {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.wb-chip-label {
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+}
+.wb-chip-list {
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.wb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  cursor: grab;
+}
+.wb-chip-del,
+.wb-chip-add {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: var(--text-sm);
+  line-height: var(--leading-solid);
+  cursor: pointer;
+}
+.wb-chip-add {
+  border: 1px dashed var(--border-strong);
+  padding: var(--space-2) var(--space-4);
+}
+
+/* priority + badges */
+/* 徽章家族：色相本体做淡底，-ink 令牌做文字。两个令牌都由 .wb-badge--* Modifier
+   挂在元素上，文字色随主题在 .wb-shell 里换档（浅底 700 级 / 深底 400 级）。 */
+.wb-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius-md);
+  padding: var(--space-1) var(--space-5);
+  font-size: var(--text-xs);
+  font-weight: var(--fw-semibold);
+  background: color-mix(in srgb, var(--wb-badge-hue, var(--text-tertiary)) var(--wb-badge-tint, 12%), transparent);
+  color: var(--wb-badge-ink, var(--text-secondary));
+}
+.wb-badge--blue {
+  --wb-badge-hue: var(--wb-hue-blue);
+  --wb-badge-ink: var(--wb-hue-blue-ink);
+}
+.wb-badge--green {
+  --wb-badge-hue: var(--wb-hue-green);
+  --wb-badge-ink: var(--wb-hue-green-ink);
+}
+.wb-badge--teal {
+  --wb-badge-hue: var(--wb-hue-teal);
+  --wb-badge-ink: var(--wb-hue-teal-ink);
+}
+.wb-badge--amber {
+  --wb-badge-hue: var(--wb-hue-amber);
+  --wb-badge-ink: var(--wb-hue-amber-ink);
+  --wb-badge-tint: 14%;
+}
+.wb-badge--orange {
+  --wb-badge-hue: var(--wb-hue-orange);
+  --wb-badge-ink: var(--wb-hue-orange-ink);
+}
+.wb-badge--violet {
+  --wb-badge-hue: var(--wb-hue-violet);
+  --wb-badge-ink: var(--wb-hue-violet-ink);
+}
+.wb-badge--red {
+  --wb-badge-hue: var(--wb-hue-red);
+  --wb-badge-ink: var(--wb-hue-red-ink);
+  --wb-badge-tint: 10%;
+}
+.wb-badge--gray {
+  --wb-badge-hue: var(--wb-hue-gray);
+  --wb-badge-ink: var(--wb-hue-gray-ink);
+}
+
+/* ── 标签格：一篇挂了不止一个标签时的平铺态 ──────────────────────────────
+   调色板的管理搬进了设置，这一格只剩指派。语汇与在投页的作者/关键词
+   （.wb-chip-editor）同一套：每颗药丸自带 ✕ 就地摘掉，末尾一颗 ＋ 打开勾选菜单。
+   一串不同色的药丸不再压在单一色相的淡底容器里——容器不涂色，颜色全交给里面的
+   药丸（各自继承 .wb-badge--* 的色相令牌）。
+   列宽不够就换行、行高跟着长：这一列本来就能拖宽，「+N」折叠只是把用户挂上去的
+   标签藏起来，而它藏起来的那几个恰恰是他要找的。 */
+.wb-tag-cell {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+.wb-tag-list {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.wb-tag-chip {
+  /* 这对 padding 令牌是 .wb-chip-del 的尺子（见本文的 .wb-chip）：✕ 用等量负
+     margin 抵掉药丸内衬，才能把热区和反馈底纹一起铺满整颗药丸。 */
+  --wb-chip-pad-y: var(--space-1);
+  --wb-chip-pad-end: var(--space-2);
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--wb-chip-pad-y) var(--wb-chip-pad-end) var(--wb-chip-pad-y) var(--space-5);
+  border-radius: var(--radius-full);
+  background: color-mix(
+    in srgb,
+    var(--wb-badge-hue, var(--text-tertiary)) var(--wb-badge-tint, 12%),
+    transparent
+  );
+  color: var(--wb-badge-ink, var(--text-secondary));
+  font-size: var(--text-2xs);
+  font-weight: var(--fw-semibold);
+  line-height: 1.7;
+  white-space: nowrap;
+}
+.wb-tag-chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 格子里的色点收小一档：8px 的点在三枚并排时把名字挤没了。 */
+.wb-tag-chip .wb-dot {
+  width: 5px;
+  height: 5px;
+}
+/* 一颗都没挂的占位：一句三级墨的「无标签」，不涂色相、不做成假药丸——真正的入口
+   是它右边那颗 ＋。 */
+.wb-tag-blank {
+  color: var(--text-tertiary);
+  font-size: var(--text-2xs);
+  font-weight: var(--fw-medium);
+}
+/* 弹层里的勾选位：没勾上也占一格，切换时整行不跳。 */
+.wb-tag-check {
+  flex: none;
+  width: 14px;
+  color: var(--accent);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+/* progress */
+.wb-progress-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-4);
+  font-size: var(--text-base);
+  margin-bottom: var(--space-3);
+}
+.wb-progress-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-progress-row b {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+/* 进度条：唯一的规范定义。底槽用主色的极淡版而不是中性灰，
+   填充是渐变，所以计算样式里 background-color 为空是正常的。 */
+.wb-progress-track {
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  overflow: hidden;
+}
+.wb-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent-fill), var(--accent));
+  border-radius: var(--radius-full);
+}
+
+/* stage tree */
+.wb-stage-tree {
+  margin-top: var(--space-6);
+  display: flex;
+  flex-direction: column;
+}
+.wb-stage-children {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.wb-stage-row {
+  display: flex;
+  align-items: center;
+  font-size: var(--text-base);
+}
+.wb-stage-row--done .wb-stage-name {
+  color: var(--text-tertiary);
+  text-decoration: line-through;
+}
+.wb-stage-handle {
+  cursor: grab;
+  color: var(--text-faint);
+}
+.wb-stage-toggle {
+  border-radius: var(--radius-full);
+  border: 1.5px solid var(--border-strong);
+  background: transparent;
+  /* 勾号坐在实心主色泡上，用的就是主按钮那一对令牌（两种模式下都过 AA）。
+     原来勾号底色是 --accent：深色模式 --accent 是淡蓝 #65a4ff，白勾只有 2.5:1。 */
+  color: var(--accent-solid-ink);
+  line-height: var(--leading-solid);
+}
+.wb-stage-row--done .wb-stage-toggle {
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+}
+.wb-stage-name {
+  flex: 1;
+}
+.wb-stage-tools {
+  display: flex;
+  gap: var(--space-1);
+}
+/* 阶段行里的 ＋/✕ 就是纯图标控件，直接用 .wb-icon-btn（＋ .wb-icon-btn--danger），
+   这里不再另立一个 .wb-stage-tool：它此前是 24×24 的 6px 方块 + 主色淡底反馈，
+   和同一屏里 28×28 圆形、中性灰反馈的表内删除键是两族东西。 */
+.wb-stage-add-btn {
+  align-self: flex-start;
+  margin-top: var(--space-2);
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+  color: var(--accent-strong);
+  /* 会新建记录的控件走字段档（32 / 粗指针 40）：原来是 padding 6/12 叠出来的
+     31px，既不在标尺上，粗指针下也一毫米不长。 */
+  min-height: var(--wb-field-h);
+  padding: 0 var(--space-6);
+  font-size: var(--text-sm);
+}
+
+/* submission history */
+.wb-history-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.wb-timeline {
+  display: flex;
+  flex-direction: column;
+}
+.wb-timeline-item {
+  display: flex;
+  gap: var(--space-5);
+  font-size: var(--text-base);
+}
+.wb-timeline-date {
+  flex: none;
+  color: var(--text-tertiary);
+}
+.wb-timeline-content {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+/* citation */
+.wb-citation-box {
+  border-radius: var(--radius-control);
+  padding: var(--space-6) var(--space-7);
+  background: var(--surface-muted);
+}
+.wb-citation-number {
+  font-size: var(--text-2xl);
+  font-weight: var(--fw-bold);
+}
+.wb-citation-label {
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  margin-top: var(--space-1);
+}
+.wb-abstract-label {
+  margin-bottom: var(--space-3);
+  font-size: var(--text-sm);
+}
+.wb-abstract {
+  font-size: var(--text-base);
+  line-height: var(--leading-prose);
+}
+
+/* published references */
+.wb-helper-note {
+  color: var(--text-tertiary);
+  margin-bottom: var(--space-6);
+}
+.wb-email-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--space-6);
+  flex-wrap: wrap;
+}
+.wb-email-input {
+  flex: 1;
+  min-width: 220px;
+  padding: var(--space-5) var(--space-6);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+.wb-reference-copy-row {
+  margin-bottom: var(--space-8);
+}
+.wb-view-switch {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.wb-view-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  padding: var(--space-4) var(--space-7);
+  font-size: var(--text-base);
+}
+.wb-reference-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-9);
+}
+/* 参考文献两张卡原来是实心 --surface-raised + 1px 灰边：在一整片有色画布上等于
+   贴了两块白纸，正是"割裂"的那种白面。换成和表体同一档的 --card-glass + 0.5px
+   鬓发线，两栏的边、圆角、材质都和上面工具栏带/邮箱行同源。
+   这里只做材质，不做 -8px 出血：两栏是 1fr 网格，各自往外扩 8 会把栏间距从
+   40 顶到 56.5，那是版式位置，不是设计感。 */
+.wb-reference-column {
+  background: var(--card-glass);
+  border: 0.5px solid var(--sheet-edge);
+  border-radius: var(--radius-panel);
+  padding: var(--space-9) var(--space-10);
+}
+.wb-reference-column-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-5);
+  margin-bottom: var(--space-6);
+}
+.wb-reference-column-head h2 {
+  margin: 0;
+}
+.wb-reference-column-head p {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+}
+.wb-reference-list {
+  margin: 0;
+  padding-left: var(--space-10);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.wb-reference-meta {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+.wb-reference-empty {
+  color: var(--text-tertiary);
+  list-style: none;
+  /* cancels the ol's marker indent so the empty state reads flush-left */
+  margin-left: calc(var(--space-10) * -1);
+}
+
+/* dashboard */
+.wb-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  margin-bottom: var(--space-10);
+}
+.wb-stat-card {
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+}
+.wb-stat-foot {
+  color: var(--text-tertiary);
+}
+.wb-dashboard-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-9);
+  margin-bottom: var(--space-10);
+}
+.wb-panel {
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+}
+.wb-section-head {
+  display: flex;
+  justify-content: space-between;
+}
+.wb-section-head h2 {
+  margin: 0;
+}
+.wb-section-head p {
+  margin: var(--space-2) 0 0;
+  color: var(--text-tertiary);
+}
+.wb-dashboard-progress-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--space-8);
+}
+
+@media (max-width: 900px) {
+  .wb-shell {
+    flex-direction: column;
+    overflow: visible;
+  }
+  .wb-dashboard-grid,
+  .wb-reference-layout {
+    grid-template-columns: 1fr;
+  }
+}

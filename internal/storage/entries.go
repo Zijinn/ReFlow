@@ -25,17 +25,12 @@ type entryCursor struct {
 	ID          string `json:"id"`
 }
 
-func ListEntries(ctx context.Context, db *sql.DB, filter domain.EntryFilter) (domain.EntryPage, error) {
+// Listing, counts and bulk read must share precisely the same memberships,
+// folder scope, tags, search and state predicates. Pagination belongs to the
+// list only. Bulk read always adds its unread predicate to the common scope.
+func entryScope(filter domain.EntryFilter) (string, []any) {
 	if filter.ProfileID == "" {
 		filter.ProfileID = domain.DefaultProfileID
-	}
-	if filter.Limit < 1 || filter.Limit > 100 {
-		filter.Limit = 30
-	}
-
-	aiLanguage := strings.TrimSpace(filter.AILanguage)
-	if aiLanguage == "" {
-		aiLanguage = "English"
 	}
 	args := []any{filter.ProfileID}
 	joins := ""
@@ -71,15 +66,6 @@ func ListEntries(ctx context.Context, db *sql.DB, filter domain.EntryFilter) (do
 	if strings.TrimSpace(filter.Query) != "" {
 		joins, conditions, args = appendSearchFilter(filter.Query, joins, conditions, args)
 	}
-	if filter.Cursor != "" {
-		cursor, err := decodeEntryCursor(filter.Cursor)
-		if err != nil {
-			return domain.EntryPage{}, err
-		}
-		conditions = append(conditions, "(e.published_at < ? OR (e.published_at = ? AND e.id < ?))")
-		args = append(args, cursor.PublishedAt, cursor.PublishedAt, cursor.ID)
-	}
-
 	from := `
 		FROM entries e
 		JOIN feeds f ON f.id = e.feed_id
@@ -87,6 +73,49 @@ func ListEntries(ctx context.Context, db *sql.DB, filter domain.EntryFilter) (do
 		LEFT JOIN entry_states es ON es.entry_id = e.id AND es.profile_id = s.profile_id
 		` + joins + `
 		WHERE ` + strings.Join(conditions, " AND ")
+
+	return from, args
+}
+
+func countSources(ctx context.Context, db *sql.DB, from string, args []any) ([]domain.EntrySourceCount, error) {
+	rows, err := db.QueryContext(ctx, `
+ SELECT e.feed_id,COALESCE(s.title_override,f.title),COUNT(*),
+ SUM(CASE WHEN COALESCE(es.is_read,0)=0 THEN 1 ELSE 0 END)`+from+`
+ GROUP BY e.feed_id ORDER BY e.feed_id`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("count matching entries: %w", err)
+	}
+	defer rows.Close()
+	var counts []domain.EntrySourceCount
+	for rows.Next() {
+		var source domain.EntrySourceCount
+		if err := rows.Scan(&source.FeedID, &source.Title, &source.Total, &source.Unread); err != nil {
+			return nil, err
+		}
+		counts = append(counts, source)
+	}
+	return counts, rows.Err()
+}
+
+func ListEntries(ctx context.Context, db *sql.DB, filter domain.EntryFilter) (domain.EntryPage, error) {
+	if filter.Limit < 1 || filter.Limit > 100 {
+		filter.Limit = 30
+	}
+
+	aiLanguage := strings.TrimSpace(filter.AILanguage)
+	if aiLanguage == "" {
+		aiLanguage = "English"
+	}
+	from, args := entryScope(filter)
+	if filter.Cursor != "" {
+		cursor, err := decodeEntryCursor(filter.Cursor)
+		if err != nil {
+			return domain.EntryPage{}, err
+		}
+		from += " AND (e.published_at < ? OR (e.published_at = ? AND e.id < ?))"
+		args = append(args, cursor.PublishedAt, cursor.PublishedAt, cursor.ID)
+	}
+
 	query := `
 		SELECT e.id, e.feed_id, COALESCE(s.title_override, f.title), e.guid,
 			e.canonical_url, e.title, e.author, e.summary, e.published_at,
@@ -135,23 +164,8 @@ func ListEntries(ctx context.Context, db *sql.DB, filter domain.EntryFilter) (do
 		}
 		page.NextCursor = &cursor
 		if filter.Since != nil && filter.Cursor == "" {
-			// Today's overview spans every matching page, without fetching article bodies.
-			counts, err := db.QueryContext(ctx, `
-				SELECT e.feed_id, COALESCE(s.title_override, f.title), COUNT(*),
-					SUM(CASE WHEN COALESCE(es.is_read, 0) = 0 THEN 1 ELSE 0 END)`+from+`
-				GROUP BY e.feed_id ORDER BY e.feed_id`, args...)
+			page.SourceCounts, err = countSources(ctx, db, from, args)
 			if err != nil {
-				return domain.EntryPage{}, fmt.Errorf("count matching entries: %w", err)
-			}
-			defer counts.Close()
-			for counts.Next() {
-				var source domain.EntrySourceCount
-				if err := counts.Scan(&source.FeedID, &source.Title, &source.Total, &source.Unread); err != nil {
-					return domain.EntryPage{}, err
-				}
-				page.SourceCounts = append(page.SourceCounts, source)
-			}
-			if err := counts.Err(); err != nil {
 				return domain.EntryPage{}, err
 			}
 		}
@@ -163,37 +177,9 @@ func MarkEntriesRead(ctx context.Context, db *sql.DB, filter domain.EntryFilter)
 	if filter.ProfileID == "" {
 		filter.ProfileID = domain.DefaultProfileID
 	}
-	args := []any{filter.ProfileID}
-	conditions := []string{"s.profile_id = ?", "s.hide_from_timeline = 0", "COALESCE(es.is_read, 0) = 0"}
-	if filter.FeedID != "" {
-		conditions = append(conditions, "e.feed_id = ?")
-		args = append(args, filter.FeedID)
-	}
-	if filter.FolderID != "" {
-		conditions = append(conditions, activeFolderCondition)
-		args = append(args, filter.FolderID)
-	}
-	if filter.TagID != "" {
-		conditions = append(conditions, "EXISTS (SELECT 1 FROM entry_tags et WHERE et.entry_id = e.id AND et.tag_id = ?)")
-		args = append(args, filter.TagID)
-	}
-	if filter.ContentKind != "" {
-		conditions = append(conditions, "f.content_kind = ?")
-		args = append(args, filter.ContentKind)
-	}
-	if filter.Since != nil {
-		conditions = append(conditions, "e.published_at >= ?")
-		args = append(args, formatTime(*filter.Since))
-	}
-	switch filter.State {
-	case "starred":
-		conditions = append(conditions, "COALESCE(es.is_starred, 0) = 1")
-	case "read_later":
-		conditions = append(conditions, "COALESCE(es.is_read_later, 0) = 1")
-	}
-	joins := ""
-	if strings.TrimSpace(filter.Query) != "" {
-		joins, conditions, args = appendSearchFilter(filter.Query, joins, conditions, args)
+	from, args := entryScope(filter)
+	if filter.State != "unread" {
+		from += " AND COALESCE(es.is_read, 0) = 0"
 	}
 
 	// One statement instead of one upsert per row: with a large library the
@@ -202,13 +188,7 @@ func MarkEntriesRead(ctx context.Context, db *sql.DB, filter domain.EntryFilter)
 	now := formatTime(time.Now().UTC())
 	query := `
 		INSERT INTO entry_states (profile_id, entry_id, is_read, read_at, updated_at)
-		SELECT ?, e.id, 1, ?, ?
-		FROM entries e
-		JOIN feeds f ON f.id = e.feed_id
-		JOIN library_entry_memberships s ON s.entry_id = e.id
-		LEFT JOIN entry_states es ON es.entry_id = e.id AND es.profile_id = s.profile_id
-		` + joins + `
-		WHERE ` + strings.Join(conditions, " AND ") + `
+		SELECT ?, e.id, 1, ?, ?` + from + `
 		ON CONFLICT(profile_id, entry_id) DO UPDATE SET
 			is_read = 1, read_at = COALESCE(entry_states.read_at, excluded.read_at),
 			updated_at = excluded.updated_at`
@@ -240,19 +220,8 @@ func SaveReadabilityContent(ctx context.Context, db *sql.DB, entryID, sanitizedH
 	if affected == 0 {
 		return ErrNotFound
 	}
-	var title, author, summary string
-	if err := tx.QueryRowContext(ctx, `
-		SELECT e.title, COALESCE(e.author, ''), COALESCE(e.summary, '')
-		FROM entries e WHERE e.id = ?`, entryID).Scan(&title, &author, &summary); err != nil {
-		return fmt.Errorf("read entry search fields: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM entries_fts WHERE entry_id = ?", entryID); err != nil {
-		return fmt.Errorf("replace readability search row: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO entries_fts (entry_id, title, author, summary, plain_text)
-		VALUES (?, ?, ?, ?, ?)`, entryID, title, author, summary, plainText); err != nil {
-		return fmt.Errorf("index readability content: %w", err)
+	if err := writeSearchRows(ctx, tx, []string{entryID}, true); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

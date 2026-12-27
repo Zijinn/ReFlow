@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import type { Entry, EntrySourceCount, LibraryScope, Subscription } from "../api/types"
 import { useReaderStore } from "../store/reader"
+import { indexLibrary } from "../lib/folders"
+import { makeEntry, makeSubscription } from "../test/library"
 import { TimelinePane } from "./TimelinePane"
 
 beforeEach(() => {
@@ -11,58 +13,11 @@ beforeEach(() => {
 
 afterEach(() => cleanup())
 
-function makeEntry(overrides: Partial<Entry> = {}): Entry {
-  return {
-    id: "entry-1",
-    feed_id: "feed-1",
-    feed_title: "经济研究-CNKI",
-    canonical_url: "https://example.com/entry",
-    title: "数据流动、数据价值实现与福利效应",
-    author: null,
-    summary: null,
-    published_at: "2026-06-20T00:00:00Z",
-    discovered_at: "2026-06-20T00:00:00Z",
-    lead_image_url: null,
-    tag_ids: [],
-    state: {
-      is_read: false,
-      is_starred: false,
-      is_read_later: false,
-      updated_at: "2026-06-20T00:00:00Z",
-    },
-    ...overrides,
-  }
-}
-
-function makeSubscription(overrides: Partial<Subscription> = {}): Subscription {
-  return {
-    id: "subscription-1",
-    feed_id: "feed-1",
-    folder_id: null,
-    position: 0,
-    title: "经济研究-CNKI",
-    icon_url: "https://example.com/icon.png",
-    feed_url: "https://example.com/feed.xml",
-    site_url: "https://example.com",
-    unread_count: 1,
-    failure_count: 0,
-    last_error_code: null,
-    last_error_message: null,
-    last_success_at: null,
-    view_mode: "standard",
-    refresh_policy: "inherit",
-    refresh_interval_minutes: 0,
-    hide_from_timeline: false,
-    created_at: "2026-06-20T00:00:00Z",
-    updated_at: "2026-06-20T00:00:00Z",
-    ...overrides,
-  }
-}
-
 function renderPane(options: {
   scope: LibraryScope
   search?: string
   onClearSearch?: () => void
+  onScopeChange?: (scope: LibraryScope) => void
   sourceCounts?: EntrySourceCount[]
   entries: Entry[]
   subscriptions: Subscription[]
@@ -75,8 +30,8 @@ function renderPane(options: {
       onClearSearch={options.onClearSearch ?? vi.fn()}
       sourceCounts={options.sourceCounts}
       entries={options.entries}
-      subscriptions={options.subscriptions}
-      selectedEntryID={null}
+      index={indexLibrary([], options.subscriptions)}
+      selectedIndex={-1}
       viewMode={options.viewMode ?? "standard"}
       isLoading={false}
       isFetchingNext={false}
@@ -84,7 +39,7 @@ function renderPane(options: {
       error={null}
       markReadPending={false}
       refreshPending={false}
-      onScopeChange={vi.fn()}
+      onScopeChange={options.onScopeChange ?? vi.fn()}
       onSelect={vi.fn()}
       onAdd={vi.fn()}
       onRetry={vi.fn()}
@@ -229,4 +184,19 @@ it("uses all filtered pages instead of the loaded page or library unread counts"
   })
   expect([...container.querySelectorAll(".daily-signal dd")].map(node => node.textContent)).toEqual(["65", "1", "63"])
   expect(container.querySelector(".source-overview__row small")).toHaveTextContent("63")
+})
+
+it("switches from a journal to its unread subset without leaving the journal", () => {
+  const onScopeChange=vi.fn()
+  renderPane({scope:feedScope,onScopeChange,entries:[makeEntry()],subscriptions:[makeSubscription()]})
+  fireEvent.click(screen.getByRole("button",{name:"Unread"}))
+  expect(onScopeChange).toHaveBeenCalledWith({...feedScope,state:"unread"})
+})
+
+it("clears an empty local filter without switching to the global library", () => {
+  const onScopeChange=vi.fn()
+  renderPane({scope:{kind:"folder",id:"folder",title:"Journals",state:"starred"},onScopeChange,
+    entries:[],subscriptions:[makeSubscription()]})
+  fireEvent.click(screen.getByRole("button",{name:"Show all in this view"}))
+  expect(onScopeChange).toHaveBeenCalledWith({kind:"folder",id:"folder",title:"Journals",state:undefined})
 })

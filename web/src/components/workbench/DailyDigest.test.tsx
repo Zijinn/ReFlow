@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AIChatMessage, AIChatSession, AIProfile, Job, ResearchPaper } from "../../api/types"
 import { useReaderStore } from "../../store/reader"
 import { useToastStore } from "../../store/toast"
+import { makePaper } from "../../test/researchPaper"
 import { DailyDigestCard } from "./DailyDigest"
 import { formatDeadline } from "./utils"
 
@@ -45,45 +46,14 @@ function profile(overrides: Partial<AIProfile> = {}): AIProfile {
 }
 
 function paper(overrides: Partial<ResearchPaper> = {}): ResearchPaper {
-  return {
+  return makePaper({
     id: "p-1",
-    kind: "research",
-    position: 0,
     title: "A Working Paper",
     authors: [],
-    keywords: [],
-    file_path: "",
-    next_action: "",
-    notes: "",
-    research_area: "",
-    status: "",
-    tag_ids: [],
-    target_journal: "",
     stages: [],
-    current_journal: "",
-    submission_date: "",
-    manuscript_id: "",
-    submission_count: 0,
-    target_level: "",
-    editor: "",
-    deadline: "",
-    history: [],
-    abstract: "",
-    journal: "",
-    language: "",
-    year: "",
-    volume: "",
-    issue: "",
-    pages: "",
-    doi: "",
-    citations: null,
-    citation_source: "",
-    citation_updated_at: "",
     last_updated: "",
-    created_at: "",
-    updated_at: "",
     ...overrides,
-  }
+  })
 }
 
 function job(state: Job["state"]): Job {
@@ -202,10 +172,13 @@ describe("DailyDigestCard without AI", () => {
     try {
       vi.setSystemTime(new Date(2026, 2, 15, 23, 59))
       renderCard({ profiles: [], papers: [paper({ deadline: "2026-03-15" })] })
-      const values = () => [...document.querySelectorAll(".wb-daily dl dd")].map(node => node.textContent)
+      const values = () =>
+        [...document.querySelectorAll(".wb-daily dl dd")].map((node) => node.textContent)
       expect(values()).toEqual(["1", "1", "0"])
       vi.setSystemTime(new Date(2026, 2, 16, 8))
-      act(() => { window.dispatchEvent(new Event("focus")) })
+      act(() => {
+        window.dispatchEvent(new Event("focus"))
+      })
       expect(values()).toEqual(["1", "0", "1"])
       expect(api.startAIDailyDigest).not.toHaveBeenCalled()
     } finally {
@@ -378,10 +351,7 @@ const DIGEST_DOC = {
 }
 const DIGEST_TEXT = JSON.stringify(DIGEST_DOC)
 
-function renderStructured(
-  overrides: Parameters<typeof renderCard>[0] = {},
-  content = DIGEST_TEXT,
-) {
+function renderStructured(overrides: Parameters<typeof renderCard>[0] = {}, content = DIGEST_TEXT) {
   vi.mocked(api.getAIChat).mockResolvedValue(session([assistant(content)]))
   return renderCard(overrides)
 }
@@ -553,7 +523,10 @@ describe("DailyDigestCard degrades every AI failure to one line", () => {
   })
 
   it("shows a failed job as the generic failure line", async () => {
-    vi.mocked(api.startAIDailyDigest).mockResolvedValue({ job: job("failed"), session: session([]) })
+    vi.mocked(api.startAIDailyDigest).mockResolvedValue({
+      job: job("failed"),
+      session: session([]),
+    })
     renderCard()
     expect(await screen.findByText("今日建议生成失败，请稍后重试。")).toBeInTheDocument()
     expect(api.getAIChat).not.toHaveBeenCalled()
@@ -561,9 +534,7 @@ describe("DailyDigestCard degrades every AI failure to one line", () => {
   })
 
   it("leaves the manual run in place after a failure", async () => {
-    vi.mocked(api.startAIDailyDigest).mockRejectedValueOnce(
-      new api.APIError(503, "no provider"),
-    )
+    vi.mocked(api.startAIDailyDigest).mockRejectedValueOnce(new api.APIError(503, "no provider"))
     renderCard()
     await screen.findByText("AI 服务当前不可用，稍后再试。")
     expect(api.startAIDailyDigest).toHaveBeenCalledTimes(1)

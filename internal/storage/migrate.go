@@ -70,7 +70,7 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err := runBackfillOnce(ctx, db, "entry_dois", 13, ReconcileEntryDOIs); err != nil {
 		return err
 	}
-	return nil
+	return runBackfillOnce(ctx, db, "journal_metadata_v1", 30, backfillJournalMetadata)
 }
 
 func runBackfillOnce(ctx context.Context, db *sql.DB, name string, migration int, task func(context.Context, *sql.DB) error) error {

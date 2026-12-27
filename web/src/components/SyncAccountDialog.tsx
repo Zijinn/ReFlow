@@ -41,6 +41,83 @@ type ConnectionState =
   | { status: "success"; endpoint: string }
   | { status: "error"; message: string }
 
+type Credentials = Required<SyncCredentials>
+
+const blankCredentials: Credentials = { username: "", password: "", token: "", api_key: "" }
+function authMethod(provider: SyncProviderID) {
+  switch (provider) {
+    case "icloud":
+      return "none"
+    case "fever":
+      return "apiKey"
+    case "feedbin":
+    case "nextcloud_news":
+    case "webdav":
+      return "basic"
+    default:
+      return "tokenOrUser"
+  }
+}
+
+function canSave(provider: SyncProviderID, credentials: Credentials, editing: boolean) {
+  if (editing || provider === "icloud" || provider === "webdav") return true
+  switch (authMethod(provider)) {
+    case "apiKey":
+      return !!credentials.api_key.trim()
+    case "basic":
+      return !!credentials.username.trim()
+    default:
+      return !!credentials.token.trim() || !!credentials.username.trim()
+  }
+}
+
+function CredentialFields({
+  provider,
+  credentials,
+  editing,
+  change,
+}: {
+  provider: SyncProviderID
+  credentials: Credentials
+  editing: boolean
+  change: (key: keyof Credentials, value: string) => void
+}) {
+  const { t } = useTranslation()
+  const method = authMethod(provider)
+  const field = (key: keyof Credentials, label: string, autocomplete: string) => {
+    const id = "sync-" + key.replace("_", "-")
+    return (
+      <>
+        <label className="field-label" htmlFor={id}>
+          {t(label)}
+        </label>
+        <input
+          className="text-input"
+          id={id}
+          type={key === "username" ? "text" : "password"}
+          autoComplete={autocomplete}
+          value={credentials[key]}
+          placeholder={editing ? t("leaveBlankToKeep") : undefined}
+          onChange={(event) => change(key, event.target.value)}
+        />
+      </>
+    )
+  }
+  if (method === "none") return null
+  if (method === "apiKey") return field("api_key", "apiKey", "off")
+  return (
+    <>
+      {method === "tokenOrUser" && field("token", "accessToken", "off")}
+      {field("username", "username", "username")}
+      {field(
+        "password",
+        provider === "webdav" ? "passwordOrAppPassword" : "password",
+        "current-password",
+      )}
+    </>
+  )
+}
+
 export function SyncAccountDialog(props: SyncAccountDialogProps) {
   const { t } = useTranslation()
   const editing = props.account !== undefined
@@ -51,10 +128,8 @@ export function SyncAccountDialog(props: SyncAccountDialogProps) {
   const [endpoint, setEndpoint] = useState(
     props.account?.endpoint ?? defaultEndpoints[fallbackProvider] ?? "",
   )
-  const [username, setUsername] = useState("")
-  const [password, setPassword] = useState("")
-  const [token, setToken] = useState("")
-  const [apiKey, setAPIKey] = useState("")
+  const [draft, setDraft] = useState(blankCredentials)
+  const { username, password, token, api_key: apiKey } = draft
   const [interval, setInterval] = useState(props.account?.sync_interval_minutes ?? 30)
   const [allowPrivate, setAllowPrivate] = useState(props.account?.allow_private_network ?? false)
   const [connection, setConnection] = useState<ConnectionState>({ status: "idle" })
@@ -67,25 +142,19 @@ export function SyncAccountDialog(props: SyncAccountDialogProps) {
     () => props.providers.find((item) => item.id === provider)?.name ?? provider,
     [props.providers, provider],
   )
-  const usesAPIKey = provider === "fever"
   const isWebDAV = provider === "webdav"
   const isICloud = provider === "icloud"
-  const isLibraryCloud = isWebDAV || isICloud
-  const usesBasicAuth = provider === "feedbin" || provider === "nextcloud_news" || isWebDAV
 
   const changeProvider = (value: SyncProviderID) => {
     setProvider(value)
     setEndpoint(defaultEndpoints[value] ?? "")
     setName("")
-    setUsername("")
-    setPassword("")
-    setToken("")
-    setAPIKey("")
+    setDraft(blankCredentials)
     invalidateConnectionTest()
   }
-  const useNutstore = () => {
+  const applyNutstore = () => {
     setName(t("nutstore"))
-    setEndpoint("https://dav.jianguoyun.com/dav/ReFlow/")
+    setEndpoint(nutstoreURL)
     invalidateConnectionTest()
   }
   const credentials = (): SyncCredentials => ({
@@ -94,18 +163,11 @@ export function SyncAccountDialog(props: SyncAccountDialogProps) {
     token: token.trim() || undefined,
     api_key: apiKey.trim() || undefined,
   })
-  const credentialsReady =
-    editing || isLibraryCloud
-      ? true
-      : usesAPIKey
-        ? apiKey.trim() !== ""
-        : usesBasicAuth
-          ? username.trim() !== ""
-          : token.trim() !== "" || username.trim() !== ""
   const endpointReady = isICloud || endpoint.trim() !== ""
+  const ready = endpointReady && canSave(provider, draft, editing) && !props.pending
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (!endpointReady || !credentialsReady) return
+    if (!ready) return
     props.onSave({
       provider,
       name: name.trim() || providerName,
@@ -170,45 +232,19 @@ export function SyncAccountDialog(props: SyncAccountDialogProps) {
               disabled={editing}
               onChange={(event) => changeProvider(event.target.value as SyncProviderID)}
             >
-              <optgroup label={t("libraryCloudSync")}>
-                {props.providers
-                  .filter((item) => item.id === "webdav" || item.id === "icloud")
-                  .map((item) => (
-                    <option value={item.id} key={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-              </optgroup>
-              <optgroup label={t("readingServiceSync")}>
-                {props.providers
-                  .filter((item) => item.id !== "webdav" && item.id !== "icloud")
-                  .map((item) => (
-                    <option value={item.id} key={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-              </optgroup>
+              {(["libraryCloudSync", "readingServiceSync"] as const).map((group) => (
+                <optgroup label={t(group)} key={group}>
+                  {props.providers
+                    .filter((item) => providerGroup(item.id) === group)
+                    .map((item) => (
+                      <option value={item.id} key={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
             </select>
-            {isLibraryCloud && (
-              <div className="sync-provider-note">
-                {isICloud ? <AppleLogo /> : <CloudArrowUp />}
-                <span>
-                  <strong>{isICloud ? t("icloudDrive") : "WebDAV"}</strong>
-                  <small>
-                    {isICloud ? t("icloudSyncDescription") : t("webdavSyncDescription")}
-                  </small>
-                </span>
-                {isWebDAV && (
-                  <button
-                    className="button button--secondary sync-provider-note__action"
-                    type="button"
-                    onClick={useNutstore}
-                  >
-                    {t("useNutstore")}
-                  </button>
-                )}
-              </div>
-            )}
+            <ProviderNote provider={provider} onPreset={applyNutstore} />
             <label className="field-label" htmlFor="sync-name">
               {t("accountName")}
             </label>
@@ -220,129 +256,23 @@ export function SyncAccountDialog(props: SyncAccountDialogProps) {
               maxLength={120}
               onChange={(event) => setName(event.target.value)}
             />
-            <label className="field-label" htmlFor="sync-endpoint">
-              {isICloud ? t("icloudPath") : isWebDAV ? t("snapshotFileURL") : t("serverURL")}
-            </label>
-            <input
-              id="sync-endpoint"
-              className="text-input"
-              type={isICloud ? "text" : "url"}
-              inputMode={isICloud ? undefined : "url"}
-              autoComplete={isICloud ? "off" : "url"}
-              placeholder={
-                isICloud
-                  ? t("icloudPathPlaceholder")
-                  : isWebDAV
-                    ? "https://dav.jianguoyun.com/dav/ReFlow/"
-                    : "https://reader.example.com"
-              }
-              value={endpoint}
-              onChange={(event) => {
-                setEndpoint(event.target.value)
+            <EndpointField
+              provider={provider}
+              endpoint={endpoint}
+              onChange={(value) => {
+                setEndpoint(value)
                 invalidateConnectionTest()
               }}
             />
-            {isICloud && <p className="field-hint">{t("icloudDefaultPathHint")}</p>}
-            {isICloud && <p className="field-hint">{t("icloudOtherDevicesHint")}</p>}
-            {isWebDAV && <p className="field-hint">{t("nutstoreWebDAVHint")}</p>}
-            {usesAPIKey ? (
-              <>
-                <label className="field-label" htmlFor="sync-api-key">
-                  {t("apiKey")}
-                </label>
-                <input
-                  id="sync-api-key"
-                  className="text-input"
-                  type="password"
-                  autoComplete="off"
-                  value={apiKey}
-                  placeholder={editing ? t("leaveBlankToKeep") : undefined}
-                  onChange={(event) => {
-                    setAPIKey(event.target.value)
-                    invalidateConnectionTest()
-                  }}
-                />
-              </>
-            ) : usesBasicAuth ? (
-              <>
-                <label className="field-label" htmlFor="sync-username">
-                  {t("username")}
-                </label>
-                <input
-                  id="sync-username"
-                  className="text-input"
-                  autoComplete="username"
-                  value={username}
-                  placeholder={editing ? t("leaveBlankToKeep") : undefined}
-                  onChange={(event) => {
-                    setUsername(event.target.value)
-                    invalidateConnectionTest()
-                  }}
-                />
-                <label className="field-label" htmlFor="sync-password">
-                  {isWebDAV ? t("passwordOrAppPassword") : t("password")}
-                </label>
-                <input
-                  id="sync-password"
-                  className="text-input"
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  placeholder={editing ? t("leaveBlankToKeep") : undefined}
-                  onChange={(event) => {
-                    setPassword(event.target.value)
-                    invalidateConnectionTest()
-                  }}
-                />
-              </>
-            ) : isICloud ? null : (
-              <>
-                <label className="field-label" htmlFor="sync-token">
-                  {t("accessToken")}
-                </label>
-                <input
-                  id="sync-token"
-                  className="text-input"
-                  type="password"
-                  autoComplete="off"
-                  value={token}
-                  placeholder={editing ? t("leaveBlankToKeep") : undefined}
-                  onChange={(event) => {
-                    setToken(event.target.value)
-                    invalidateConnectionTest()
-                  }}
-                />
-                <label className="field-label" htmlFor="sync-username">
-                  {t("username")}
-                </label>
-                <input
-                  id="sync-username"
-                  className="text-input"
-                  autoComplete="username"
-                  value={username}
-                  placeholder={editing ? t("leaveBlankToKeep") : undefined}
-                  onChange={(event) => {
-                    setUsername(event.target.value)
-                    invalidateConnectionTest()
-                  }}
-                />
-                <label className="field-label" htmlFor="sync-password">
-                  {t("password")}
-                </label>
-                <input
-                  id="sync-password"
-                  className="text-input"
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  placeholder={editing ? t("leaveBlankToKeep") : undefined}
-                  onChange={(event) => {
-                    setPassword(event.target.value)
-                    invalidateConnectionTest()
-                  }}
-                />
-              </>
-            )}
+            <CredentialFields
+              provider={provider}
+              editing={editing}
+              credentials={draft}
+              change={(field, value) => {
+                setDraft((current) => ({ ...current, [field]: value }))
+                invalidateConnectionTest()
+              }}
+            />
             {editing && !isICloud && <p className="field-hint">{t("savedCredentialsHint")}</p>}
             <label className="field-label" htmlFor="sync-interval">
               {t("syncInterval")}
@@ -406,11 +336,7 @@ export function SyncAccountDialog(props: SyncAccountDialogProps) {
                   {connection.status === "pending" ? t("testingConnection") : t("testConnection")}
                 </button>
               )}
-              <button
-                className="button button--primary"
-                type="submit"
-                disabled={props.pending || !endpointReady || !credentialsReady}
-              >
+              <button className="button button--primary" type="submit" disabled={!ready}>
                 {props.pending ? <CircleNotch className="spin" /> : <CloudArrowDown />}
                 {editing ? t("saveChanges") : t("addAccount")}
               </button>
@@ -419,5 +345,74 @@ export function SyncAccountDialog(props: SyncAccountDialogProps) {
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  )
+}
+
+const nutstoreURL = "https://dav.jianguoyun.com/dav/ReFlow/"
+function providerGroup(provider: SyncProviderID) {
+  return provider === "webdav" || provider === "icloud" ? "libraryCloudSync" : "readingServiceSync"
+}
+
+function ProviderNote({ provider, onPreset }: { provider: SyncProviderID; onPreset: () => void }) {
+  const { t } = useTranslation()
+  if (providerGroup(provider) !== "libraryCloudSync") return null
+  const isICloud = provider === "icloud"
+  return (
+    <div className="sync-provider-note">
+      {isICloud ? <AppleLogo /> : <CloudArrowUp />}
+      <span>
+        <strong>{isICloud ? t("icloudDrive") : "WebDAV"}</strong>
+        <small>{isICloud ? t("icloudSyncDescription") : t("webdavSyncDescription")}</small>
+      </span>
+      {!isICloud && (
+        <button
+          className="button button--secondary sync-provider-note__action"
+          type="button"
+          onClick={onPreset}
+        >
+          {t("useNutstore")}
+        </button>
+      )}
+    </div>
+  )
+}
+
+function EndpointField({
+  provider,
+  endpoint,
+  onChange,
+}: {
+  provider: SyncProviderID
+  endpoint: string
+  onChange: (value: string) => void
+}) {
+  const { t } = useTranslation()
+  const isICloud = provider === "icloud"
+  const isWebDAV = provider === "webdav"
+  return (
+    <>
+      <label className="field-label" htmlFor="sync-endpoint">
+        {isICloud ? t("icloudPath") : isWebDAV ? t("snapshotFileURL") : t("serverURL")}
+      </label>
+      <input
+        id="sync-endpoint"
+        className="text-input"
+        type={isICloud ? "text" : "url"}
+        inputMode={isICloud ? undefined : "url"}
+        autoComplete={isICloud ? "off" : "url"}
+        placeholder={
+          isICloud
+            ? t("icloudPathPlaceholder")
+            : isWebDAV
+              ? nutstoreURL
+              : "https://reader.example.com"
+        }
+        value={endpoint}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {isICloud && <p className="field-hint">{t("icloudDefaultPathHint")}</p>}
+      {isICloud && <p className="field-hint">{t("icloudOtherDevicesHint")}</p>}
+      {isWebDAV && <p className="field-hint">{t("nutstoreWebDAVHint")}</p>}
+    </>
   )
 }

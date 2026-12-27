@@ -129,6 +129,10 @@ func UpgradePortableDocument(document BackupDocument) BackupDocument {
 		}
 		document.SchemaVersion = 29
 	}
+	// Migrations 30 and 31 only affect local supplemental source consent.
+	if document.SchemaVersion == 29 || document.SchemaVersion == 30 {
+		document.SchemaVersion = 31
+	}
 	return document
 }
 
@@ -157,21 +161,12 @@ func RestoreBackupWithSanitizer(ctx context.Context, db *sql.DB, document Backup
 		return errors.New("unsupported ReFlow backup format")
 	}
 
-	connection, err := db.Conn(ctx)
-	if err != nil {
-		return fmt.Errorf("acquire restore connection: %w", err)
-	}
-	defer connection.Close()
-	if _, err := connection.ExecContext(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
-		return fmt.Errorf("disable foreign keys for restore: %w", err)
-	}
-	defer reenableRestoreForeignKeys(connection)
-	tx, err := connection.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin backup restore: %w", err)
-	}
-	defer tx.Rollback()
+	return restoreLibrary(ctx, db, "backup", func(tx *sql.Tx) error {
+		return restoreBackupRows(ctx, tx, document, sanitize)
+	})
+}
 
+func restoreBackupRows(ctx context.Context, tx *sql.Tx, document BackupDocument, sanitize BackupSanitizer) error {
 	if err := validateBackupForRestore(ctx, tx, document); err != nil {
 		return err
 	}
@@ -219,42 +214,6 @@ func RestoreBackupWithSanitizer(ctx context.Context, db *sql.DB, document Backup
 		if _, err := tx.ExecContext(ctx, statement); err != nil {
 			return fmt.Errorf("clean restored references: %w", err)
 		}
-	}
-	if err := sanitizeRestoredPreferences(ctx, tx); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM entries_fts"); err != nil {
-		return fmt.Errorf("clear search index: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO entries_fts (entry_id, title, author, summary, plain_text)
-		SELECT e.id, e.title, COALESCE(e.author, ''), COALESCE(e.summary, ''),
-			COALESCE(NULLIF(ec.readability_text, ''), ec.plain_text, '')
-		FROM entries e LEFT JOIN entry_contents ec ON ec.entry_id = e.id`); err != nil {
-		return fmt.Errorf("rebuild search index: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE jobs SET state = 'queued', started_at = NULL, finished_at = NULL,
-			error_code = 'restored', error_message = 'Recovered from backup',
-			scheduled_at = ?, updated_at = ? WHERE state = 'running'`,
-		formatTime(time.Now().UTC()), formatTime(time.Now().UTC())); err != nil {
-		return fmt.Errorf("recover restored jobs: %w", err)
-	}
-	if err := clearTaskImportReceipts(ctx, tx); err != nil {
-		return err
-	}
-	violations, err := countForeignKeyViolations(ctx, tx)
-	if err != nil {
-		return err
-	}
-	if violations > 0 {
-		return fmt.Errorf("backup restore would leave %d foreign key violations", violations)
-	}
-	if err := advanceLibraryEpoch(ctx, tx); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit backup restore: %w", err)
 	}
 	return nil
 }
